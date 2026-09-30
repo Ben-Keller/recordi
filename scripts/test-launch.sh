@@ -10,6 +10,8 @@ touch -t 202601010000 "$TEST_HOME/Documents/Recordi/recordings/Recovery fixture.
 # The app executes its actual AppKit lifecycle and Diagnostics panel, but does not invoke Audio Hijack.
 RECORDI_SMOKE_TEST=1 "$ROOT/.build/Recordi.app/Contents/MacOS/Recordi"
 STATE="$TEST_HOME/Library/Application Support/Recordi/state"
+/usr/bin/grep -q 'Download Updates' "$STATE/launch-smoke.json"
+/usr/bin/grep -q 'Transcribe Recording' "$STATE/launch-smoke.json"
 /usr/bin/grep -q 'Open Recordi Folder' "$STATE/launch-smoke.json"
 /usr/bin/grep -q 'Open Latest Transcript' "$STATE/launch-smoke.json"
 [[ "$(/usr/bin/plutil -extract windowCreated raw "$STATE/diagnostics-smoke.json")" == true ]]

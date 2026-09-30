@@ -20,6 +20,7 @@ func checkThrows<T>(_ a: @autoclosure () throws -> T, file: StaticString = #file
 func unwrap<T>(_ a: T?) throws -> T { guard let a else { throw RecordiError("Expected value") }; return a }
 let suite = CoreTests()
 let tests: [(String, () throws -> Void)] = [
+    ("manual audio import and transcription", suite.testManualImportPreservesOriginalAndAvoidsCollisions),
     ("queue deduplication and path validation", suite.testQueueDeduplicatesAndRejectsOutsidePaths),
     ("sequential processing and completion persistence", suite.testSequentialOutputAndCompletionSurviveStateRemoval),
     ("failure, manual retry and interrupted recovery", suite.testFailureExplicitRetryAndInterruptedRecovery),
@@ -29,7 +30,9 @@ let tests: [(String, () throws -> Void)] = [
     ("recovery ignores active and unstable recordings", suite.testRecoveryDefersActiveUnknownAndUnstableFiles),
     ("command acknowledgements, timeout and missing app", suite.testBridgeAcknowledgementTimeoutAndMissingApp),
     ("actual Audio Hijack JavaScript with mocked API", suite.testGeneratedJavaScriptUsesActualStateAndRejectsMissingSession),
+    ("misplaced recording recovery and collision safety", suite.testMisplacedRecordingsAreRecoveredWhileIdle),
     ("literal process arguments and bounded timeout", suite.testProcessArgumentsAreLiteralAndTimeoutIsBounded),
+    ("repetition quality gate and explicit retry", suite.testRepetitionSafeguard),
     ("partial and malformed transcripts", suite.testMalformedOutputsAreNotSuccessful),
     ("cancellation requeues and changed sources fail safely", suite.testCancellationRequeuesAndSourceChangesFailSafely)
 ]

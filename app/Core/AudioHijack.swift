@@ -46,6 +46,23 @@ public final class AudioHijackBridge {
             if (sessions.length !== 1) throw new Error("Expected exactly one session named Meeting Recorder; found " + sessions.length + ".");
             var session = sessions[0];
             var action = \(Self.literal(action));
+            // Recover only finished files belonging to this session, using Audio Hijack's
+            // supported move API so its recording library follows the file. Never move live audio.
+            if (!session.running && (action === "start" || action === "status")) {
+              var folder = \(Self.literal(paths.audio.path));
+              session.recordings.forEach(function (file) {
+                var source = file.filePath;
+                if (source.slice(0, source.lastIndexOf("/")) === folder || file.isPlaying) return;
+                if (!/\\.(mp3|flac|wav)$/i.test(source)) return;
+                var target = folder + "/" + source.slice(source.lastIndexOf("/") + 1);
+                // Do not overwrite existing recordings or ask moveFile to invent another filename.
+                var exists = app.runShellCommand("/bin/test -e " + app.shellEscapeArgument(target) + " || /bin/test -L " + app.shellEscapeArgument(target));
+                if (exists[0] === 0) return;
+                if (exists[0] !== 1) throw new Error("Cannot check recording destination: " + target);
+                file.moveFile(folder);
+                if (file.filePath !== target) throw new Error("Could not recover recording into " + folder + ": " + source);
+              });
+            }
             if (action === "start" && !session.running) session.start();
             if (action === "stop" && session.running) session.stop();
             result.running = session.running;

@@ -24,6 +24,30 @@ public struct WhisperOutput: Decodable {
         public let text: String
     }
     public let transcription: [Segment]
+    // Conservative quality warning, not deduplication: repetition can replace real speech.
+    public func repetitionWarning() -> String? {
+        var words: [String] = []
+        var times: [(Int, Int)] = []
+        for segment in transcription {
+            let tokens = segment.text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+            words.append(contentsOf: tokens)
+            times.append(contentsOf: tokens.map { _ in (segment.offsets.from, segment.offsets.to) })
+        }
+        for start in words.indices {
+            for length in 1...16 {
+                let repeats = length == 1 ? 20 : (length < 4 ? 12 : 8)
+                let end = start + length * repeats
+                guard end <= words.count else { continue }
+                // Short phrases spread across a long discussion are not a repetition loop.
+                guard times[end - 1].1 - times[start].0 <= 120_000 else { continue }
+                if (start + length..<end).allSatisfy({ words[$0] == words[start + ($0 - start) % length] }) {
+                    func stamp(_ ms: Int) -> String { String(format: "%02d:%02d", ms / 60_000, (ms / 1000) % 60) }
+                    return "Possible repetition loop at \(stamp(times[start].0))–\(stamp(times[end - 1].1)). Transcript needs review; audio is unchanged."
+                }
+            }
+        }
+        return nil
+    }
     public func validate() throws {
         var last = -1
         for s in transcription {
@@ -72,7 +96,7 @@ public final class Worker {
             if store.successful(job.source) { job.status = "complete"; try store.save(job); return job }
             try validateAudio(URL(fileURLWithPath: job.source.path))
             let help = try runner.capture(config.whisper, ["--help"])
-            for flag in ["--model", "--file", "--language", "--output-txt", "--output-json-full", "--output-file"] {
+            for flag in ["--model", "--file", "--language", "--max-context", "--output-txt", "--output-json-full", "--output-file"] {
                 guard help.contains(flag) else { throw RecordiError("Installed whisper-cli lacks \(flag). Rerun install.sh.") }
             }
             note((try? runner.capture(config.whisper, ["--version"])) ?? "Version unavailable")
@@ -88,7 +112,8 @@ public final class Worker {
                 input = wav
             }
             let base = staging.appendingPathComponent("transcript").path
-            let exitCode = try runner.run(config.whisper, ["--model", config.model, "--file", input, "--language", "auto", "--output-txt", "--output-json-full", "--output-file", base], log: log)
+            note("Decoding with --max-context 0 (previous-text carryover disabled)")
+            let exitCode = try runner.run(config.whisper, ["--model", config.model, "--file", input, "--language", "auto", "--max-context", "0", "--output-txt", "--output-json-full", "--output-file", base], log: log)
             note("Whisper exited: \(exitCode)")
             guard exitCode == 0 else { throw RecordiError("Whisper exited with code \(exitCode). See the recording log.") }
             let raw = try Data(contentsOf: URL(fileURLWithPath: base + ".json"))
@@ -98,9 +123,16 @@ public final class Worker {
             _ = try String(contentsOfFile: base + ".txt", encoding: .utf8)
             guard !runner.isCancelled else { throw RecordiError("Processing interrupted.") }
             guard try Source(URL(fileURLWithPath: job.source.path), paths: paths) == job.source else { throw RecordiError("Source changed during transcription.") }
+            let draft = paths.logs.appendingPathComponent(job.source.basename + ".review.txt")
+            if let warning = transcript.repetitionWarning() {
+                let text = try String(contentsOfFile: base + ".txt", encoding: .utf8)
+                try Data(("REVIEW REQUIRED: " + warning + "\n\n" + text).utf8).write(to: draft, options: .atomic)
+                throw RecordiError(warning + " Draft saved at " + draft.path + ". Use Retry Failed Jobs to retry.")
+            }
             for ext in ["txt"] {
                 try Data(contentsOf: URL(fileURLWithPath: base + "." + ext)).write(to: paths.transcripts.appendingPathComponent(job.source.basename + "." + ext), options: .atomic)
             }
+            try? fm.removeItem(at: draft)
             let completed = Date()
             try atomic(Completion(source: job.source, completed: completed, outputs: ["txt"]), to: store.marker(job.source))
             job.status = "complete"; job.completed = completed; job.error = nil

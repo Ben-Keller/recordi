@@ -1,6 +1,7 @@
 import AppKit
 import UserNotifications
 import ServiceManagement
+import UniformTypeIdentifiers
 import RecordiCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
@@ -16,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     var tick = 0
     var worker: Process?
     var workerOutput: FileHandle?
+    var importing = false
     var scanBusy = false
     let scanner = RecoveryScanner()
     let scannerQueue = DispatchQueue(label: "Recordi.recovery", qos: .utility)
@@ -196,6 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         menu.autoenablesItems = false
         let title = capture.busy ? (capture.running == nil ? "Checking Audio Hijack…" : "Updating…") : (recording ? "Stop Recording" : "Start Recording")
         _ = item(title, #selector(toggleRecording), enabled: !capture.busy && capture.running != nil)
+        _ = item(importing ? "Importing Recording…" : "Transcribe Recording…", #selector(transcribeRecording), enabled: !importing)
         if recording { _ = item("Recording: " + elapsed, nil, enabled: false) }
         let count = jobs.filter { ["pending", "processing"].contains($0.status) }.count
         if count > 0 { _ = item("Transcribing: \(count) meeting\(count == 1 ? "" : "s")", nil, enabled: false) }
@@ -205,6 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         desired.append(.separator())
         _ = item("Open Recordi Folder", #selector(openRecordi))
         _ = item("Open Latest Transcript", #selector(openLatest), enabled: latest != nil)
+        _ = item("Download Updates…", #selector(downloadUpdates))
         _ = item("Diagnostics", #selector(diagnostics))
         let login = item("Launch at Login", #selector(toggleLogin)); login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         desired.append(.separator()); _ = item("Quit", #selector(quit))
@@ -220,6 +224,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         diagnosticsText?.stringValue = diagnosticSummary()
     }
     @objc func toggleRecording() { query(capture.running == true ? "stop" : "start") }
+    @objc func transcribeRecording() {
+        guard !importing else { return }
+        let picker = NSOpenPanel()
+        picker.title = "Transcribe Recording"
+        picker.message = "Choose an MP3, FLAC or WAV file. A copy will be kept in Recordi; the transcript will appear in transcripts."
+        picker.prompt = "Transcribe"
+        picker.canChooseDirectories = false
+        picker.allowsMultipleSelection = false
+        picker.allowedContentTypes = ["mp3", "flac", "wav"].compactMap { UTType(filenameExtension: $0) }
+        NSApp.activate(ignoringOtherApps: true)
+        guard picker.runModal() == .OK, let url = picker.url else { return }
+        importing = true; render()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            let result = Result { try self.store.importRecording(url) }
+            DispatchQueue.main.async {
+                self.importing = false
+                switch result {
+                case .success(let queued):
+                    self.refreshJobs(); self.startWorker()
+                    if !queued {
+                        let alert = NSAlert()
+                        alert.messageText = "Recording already added"
+                        alert.informativeText = "This recording is already queued or transcribed. If it previously failed, use Diagnostics → Retry Failed Jobs."
+                        alert.runModal()
+                    }
+                case .failure(let error):
+                    let alert = NSAlert()
+                    alert.messageText = "Could not import recording"
+                    alert.informativeText = error.localizedDescription
+                    alert.runModal()
+                }
+                self.render()
+            }
+        }
+    }
+    @objc func downloadUpdates() {
+        NSWorkspace.shared.open(URL(string: "https://github.com/Ben-Keller/recordi/releases/latest")!)
+    }
     @objc func openRecordi() { NSWorkspace.shared.open(paths.recordi) }
     @objc func openLatest() { if let latest { NSWorkspace.shared.activateFileViewerSelecting([latest]) } }
     @objc func toggleLogin() {

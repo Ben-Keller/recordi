@@ -10,6 +10,7 @@
 <p class="tag">Recordi · Apple Silicon</p>
 <h1>Your meetings, saved locally.</h1>
 <p>Record microphone and computer audio together, then turn the recording into a plain text transcript. No account or cloud transcription service is needed.</p>
+<div class="note"><strong>Updating an existing Mac?</strong> Finish any recording/transcription, then double-click <strong>Update Recordi.command</strong>. Wait for <strong>Update verified</strong>; Recordi reopens automatically. Your model, recordings, transcripts and existing Audio Hijack setup are kept. Skip the first-time setup steps below.</div>
 <h2>1. Install Audio Hijack</h2>
 <p>Download <a href="https://rogueamoeba.com/audiohijack/">Audio Hijack</a> and place it in Applications. It is a separate app with its own license and audio permissions.</p>
 <h2>2. Double-click Set Up Recordi</h2>
@@ -34,7 +35,7 @@
 <p>Click Recordi’s recorder icon in the menu bar and choose <strong>Start Recording</strong>. Speak and play some computer audio, then choose <strong>Stop Recording</strong>. After transcription finishes, choose <strong>Open Latest Transcript</strong> to select the text file in Finder.</p>
 <p><strong>Open Recordi Folder</strong> shows <code>recordings/</code>, <code>transcripts/</code>, and <code>logs/</code>. The original audio stays intact. Audio Hijack only needs to run while recording. Enable <strong>Launch at Login</strong> from Recordi’s menu if you want it.</p>
 <h2>Updating or retrying</h2>
-<p>Download a new package and run <strong>Set Up Recordi.command</strong> again. It preserves your recordings and transcripts and reuses the model. If a download is interrupted, run setup again to resume. Setup is complete only after it reports <strong>Setup verified</strong> and confirms the Audio Hijack scripts are ready. If a step fails, resolve the displayed error and press Return to retry that step in the same window. A log is saved at <code>~/Library/Application Support/Recordi/setup.log</code>.</p>
+<p>Choose <strong>Download Updates…</strong> in Recordi (or visit the <a href="https://github.com/Ben-Keller/recordi/releases/latest">latest release</a>), download and extract the ZIP, then run <strong>Update Recordi.command</strong>. <strong>Set Up Recordi.command</strong> also detects an existing installation. It preserves your recordings and transcripts and reuses the model. If a download is interrupted, run setup again to resume. Setup is complete only after it reports <strong>Setup verified</strong> and confirms the Audio Hijack scripts are ready. If a step fails, resolve the displayed error and press Return to retry that step in the same window. A log is saved at <code>~/Library/Application Support/Recordi/setup.log</code>.</p>
 <p><a href="https://github.com/Ben-Keller/recordi">Project and installation details on GitHub</a> · macOS 13 or later, Apple Silicon (M1 or later). Tested on macOS 26.4.1; the setup has not yet been verified on your second Mac.</p>
 </body>
 </html>

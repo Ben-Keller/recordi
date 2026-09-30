@@ -19,11 +19,23 @@ LOG="$SUPPORT/setup.log"
 exec > >(/usr/bin/tee -a "$LOG") 2>&1
 printf '\n=== Recordi setup %s ===\nLog: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$LOG"
 MODEL="$SUPPORT/models/ggml-large-v3-turbo.bin"
+# Reuse paths from the existing installation, including custom model/app locations.
+UPDATING=0
+if [[ -x "$APP/Contents/MacOS/Recordi" && -f "$SUPPORT/config.json" ]]; then
+  UPDATING=1
+  SAVED_MODEL="$(/usr/bin/plutil -extract model raw "$SUPPORT/config.json" 2>/dev/null || true)"
+  if [[ -n "$SAVED_MODEL" && -f "$SAVED_MODEL" ]]; then MODEL="$SAVED_MODEL"; fi
+  echo 'Updating your existing Recordi installation. Recordings, transcripts and settings will be kept.'
+fi
 EXPECTED=1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69
 check_model() { [[ -f "$MODEL" ]] && [[ "$(/usr/bin/shasum -a 256 "$MODEL" | cut -d' ' -f1)" == "$EXPECTED" ]]; }
 [[ -x "$BUNDLE/Contents/Helpers/whisper-cli" ]] || { echo 'The setup folder is incomplete. Extract the whole ZIP and try again.' >&2; exit 1; }
 /usr/bin/codesign --verify --deep --strict "$BUNDLE"
 AH="${RECORDI_AUDIO_HIJACK:-}"
+if [[ -z "$AH" && "$UPDATING" == 1 ]]; then
+  SAVED_AH="$(/usr/bin/plutil -extract audioHijack raw "$SUPPORT/config.json" 2>/dev/null || true)"
+  if [[ -d "$SAVED_AH" ]]; then AH="$SAVED_AH"; fi
+fi
 if [[ -z "$AH" ]]; then
   for candidate in '/Applications/Audio Hijack.app' "$HOME/Applications/Audio Hijack.app" "$HOME/Downloads/Audio Hijack.app"; do
     if [[ -d "$candidate" ]]; then AH="$candidate"; break; fi
@@ -81,8 +93,14 @@ echo 'Checking transcription using public sample audio (no microphone recording)
 setup_step 'Verify sample transcription' "$ROOT/scripts/smoke-transcription.sh" "$EXE" "$WHISPER" "$MODEL" "$AH"
 verify_setup_files "$SUPPORT"
 printf 'Setup verified. Audio Hijack scripts are ready in:\n%s/commands/\n' "$SUPPORT"
-echo 'Recordi is installed. Follow the included Audio Hijack setup guide to finish.'
+if [[ "$UPDATING" == 1 ]]; then
+  echo 'Update verified. Your existing Audio Hijack session is ready to keep using; no routing setup is needed.'
+else
+  echo 'Recordi is installed. Follow the included Audio Hijack setup guide to finish.'
+fi
 if [[ "$TEST_MODE" == 0 ]]; then
   setup_step 'Open Recordi' /usr/bin/open "$APP"
-  /usr/bin/open "$ROOT/Start Here.html" || echo 'Open Start Here.html in the setup folder for the remaining Audio Hijack instructions.'
+  if [[ "$UPDATING" == 0 ]]; then
+    /usr/bin/open "$ROOT/Start Here.html" || echo 'Open Start Here.html in the setup folder for the remaining Audio Hijack instructions.'
+  fi
 fi
