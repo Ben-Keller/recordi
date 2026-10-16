@@ -10,7 +10,21 @@ enum IconArt {
         image.isTemplate = true
         return image
     }()
-    static func menu(recording: Bool, needsAttention: Bool) -> NSImage {
+    static func menu(recording: Bool, needsAttention: Bool, level: Double? = nil) -> NSImage {
+        if recording {
+            let image = NSImage(size: NSSize(width: 41, height: 16), flipped: false) { _ in
+                recorderGlyph.draw(in: NSRect(x: 0, y: 0, width: 15.3, height: 15.3))
+                let lit = level.map { Int(ceil(max(0, min(1, ($0 + 60) / 60)) * 5)) } ?? 0
+                for index in 0..<5 {
+                    NSColor.black.withAlphaComponent(index < lit ? 1 : 0.2).setFill()
+                    NSBezierPath(roundedRect: NSRect(x: CGFloat(20 + index * 4), y: 1, width: 2.5, height: CGFloat(4 + index * 2)), xRadius: 1, yRadius: 1).fill()
+                }
+                return true
+            }
+            image.isTemplate = true
+            image.accessibilityDescription = level.map { String(format: "Recording, audio level %.0f decibels", $0) } ?? "Recording, waiting for audio level"
+            return image
+        }
         let image = recorderGlyph
         image.accessibilityDescription = recording ? "Recordi recording" : "Recordi"
         return image

@@ -41,11 +41,17 @@ if args.isEmpty {
             let direct = help.contains("supported audio formats: flac")
             let ffmpeg = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].first { fm.isExecutableFile(atPath: $0) }
             guard (direct && help.contains("mp3")) || ffmpeg != nil else { throw RecordiError("This Whisper build requires ffmpeg. Install it with brew install ffmpeg.") }
-            let config = Configuration(whisper: args[1], model: args.count > 3 ? args[3] : paths.model.path, ffmpeg: ffmpeg, directFLAC: direct, audioHijack: args[2])
+            let config = Configuration(whisper: args[1], model: args.count > 3 ? args[3] : paths.model.path, ffmpeg: ffmpeg, directFLAC: direct, audioHijack: args[2].isEmpty ? nil : args[2])
             try atomic(config, to: paths.support.appendingPathComponent("config.json"))
             try bridge.installScripts()
         case "--generate-script": print(bridge.completionScript())
         case "--status":
+            if let status = try? readJSON(AppRecordingStatus.self, paths.state.appendingPathComponent("capture-status.json")),
+               kill(status.pid, 0) == 0 {
+                guard Date().timeIntervalSince(status.updated) < 10 else { throw RecordiError("Recordi’s capture status is stale. Check the app before restarting it.") }
+                print(String(data: try JSONEncoder().encode(status.reply), encoding: .utf8)!)
+                break
+            }
             let config = try Configuration.load(paths)
             let reply = try bridge.perform("status", audioHijack: config.audioHijack ?? "")
             print(String(data: try JSONEncoder().encode(reply), encoding: .utf8)!)
@@ -55,9 +61,21 @@ if args.isEmpty {
             print("Whisper: \(config.whisper) (\(fm.isExecutableFile(atPath: config.whisper) ? "available" : "missing"))")
             print("Model: \(config.model) (\(fm.fileExists(atPath: config.model) ? "available" : "missing"))")
             print("Queue: \(try JobStore(paths).jobs().count) jobs")
-            print("Audio routing requires one-time manual verification.")
+            print("Native recording (macOS 14.2+): macOS default input, microphone and system-audio-only permissions required. Audio Hijack routing is only needed for the fallback.")
         case "--unregister-login":
             if SMAppService.mainApp.status == .enabled || SMAppService.mainApp.status == .requiresApproval { try SMAppService.mainApp.unregister() }
+        case "--prepare-update":
+            let readiness = try UpdateReadiness.check(paths: paths)
+            if readiness == .needsLegacyCheck {
+                let active = NSRunningApplication.runningApplications(withBundleIdentifier: "local.recordi.app")
+                    .contains { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
+                guard !active else { throw RecordiError("This Recordi app has no fresh recording status. Finish recording/transcription, quit Recordi from its menu, then retry setup.") }
+                if let config = try? Configuration.load(paths), let ah = config.audioHijack, !ah.isEmpty {
+                    let reply = try bridge.perform("status", audioHijack: ah)
+                    guard reply.running == false, reply.error == nil else { throw RecordiError("Finish the Audio Hijack recording before updating Recordi.") }
+                }
+            }
+            print("Recordi is idle and ready to update.")
         case "--quit-app":
             let running = NSRunningApplication.runningApplications(withBundleIdentifier: "local.recordi.app")
                 .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }

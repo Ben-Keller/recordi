@@ -4,7 +4,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 mkdir -p .build/module-cache
 CLANG_MODULE_CACHE_PATH="$ROOT/.build/module-cache" swift build -c release --product Recordi --disable-sandbox --cache-path "$ROOT/.build/cache"
-APP="$ROOT/.build/Recordi.app"
+# Assemble a fresh bundle so removed helpers/resources cannot survive a rebuild.
+STAGE="$(mktemp -d "$ROOT/.build/app-stage.XXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
+APP="$STAGE/Recordi.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$ROOT/.build/release/Recordi" "$APP/Contents/MacOS/Recordi"
 cp "$ROOT/assets/Recordi.icns" "$APP/Contents/Resources/Recordi.icns"
@@ -19,9 +22,11 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Recordi</string>
 <key>CFBundleIconFile</key><string>Recordi</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.2.2</string>
-<key>CFBundleVersion</key><string>4</string>
+<key>CFBundleShortVersionString</key><string>0.3.0</string>
+<key>CFBundleVersion</key><string>5</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>NSMicrophoneUsageDescription</key><string>Recordi records your microphone locally to transcribe meetings and cancel speaker echo.</string>
+<key>NSAudioCaptureUsageDescription</key><string>Recordi records computer audio locally for meeting transcripts and speaker echo cancellation.</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
@@ -46,7 +51,14 @@ else
   # A source build must not accidentally ship a helper left from an earlier package build.
   rm -rf "$APP/Contents/Helpers" "$APP/Contents/Resources/Licenses"
 fi
+mkdir -p "$APP/Contents/Resources/Licenses"
+cp "$ROOT/vendor/SpeexDSP/COPYING" "$APP/Contents/Resources/Licenses/SpeexDSP.txt"
 /usr/bin/codesign --force --sign "$SIGNING_ID" --keychain "$HOME/Library/Keychains/login.keychain-db" \
   --timestamp=none --identifier local.recordi.app "$APP"
 /usr/bin/codesign --verify --deep --strict "$APP"
-printf 'Built %s\n' "$APP"
+if [[ -e "$ROOT/.build/Recordi.app" ]]; then mv "$ROOT/.build/Recordi.app" "$STAGE/Previous.app"; fi
+if ! mv "$APP" "$ROOT/.build/Recordi.app"; then
+  if [[ -e "$STAGE/Previous.app" ]]; then mv "$STAGE/Previous.app" "$ROOT/.build/Recordi.app"; fi
+  exit 1
+fi
+printf 'Built %s\n' "$ROOT/.build/Recordi.app"

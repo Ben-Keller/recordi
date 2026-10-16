@@ -1,0 +1,2 @@
+# Preserve upstream SpeexDSP headers verbatim, including their trailing blank lines.
+vendor/SpeexDSP/** whitespace=-blank-at-eof

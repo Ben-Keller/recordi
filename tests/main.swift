@@ -21,11 +21,17 @@ func unwrap<T>(_ a: T?) throws -> T { guard let a else { throw RecordiError("Exp
 let suite = CoreTests()
 let tests: [(String, () throws -> Void)] = [
     ("manual audio import and transcription", suite.testManualImportPreservesOriginalAndAvoidsCollisions),
+    ("continuous silence and quiet second-channel protection", suite.testSilenceGuardRequiresContinuousQuietInEveryChannel),
+    ("recorded audio level, stereo and silent tail", suite.testRecordedAudioLevel),
+    ("capture health, stalled writes and session preflight", suite.testCaptureHealthAndPreflight),
+    ("native AEC, double-talk, timeline and crash-safe WAV", suite.testNativeEchoCancellationAndRecovery),
     ("queue deduplication and path validation", suite.testQueueDeduplicatesAndRejectsOutsidePaths),
+    ("renamed transcripts stay completed", suite.testRenamedTranscriptDoesNotRetranscribe),
     ("sequential processing and completion persistence", suite.testSequentialOutputAndCompletionSurviveStateRemoval),
     ("failure, manual retry and interrupted recovery", suite.testFailureExplicitRetryAndInterruptedRecovery),
     ("missing dependencies and bad audio preserve sources", suite.testMissingDependenciesAndBadAudioFailWithoutDeleting),
     ("worker lock excludes duplicate processes", suite.testWorkerLockExcludesAnotherWorker),
+    ("updates require idle recorder and transcription worker", suite.testUpdateReadinessRequiresIdleLiveProcesses),
     ("recording controls during background transcription", suite.testRecordingControlsRemainUsableDuringTranscription),
     ("recovery ignores active and unstable recordings", suite.testRecoveryDefersActiveUnknownAndUnstableFiles),
     ("command acknowledgements, timeout and missing app", suite.testBridgeAcknowledgementTimeoutAndMissingApp),

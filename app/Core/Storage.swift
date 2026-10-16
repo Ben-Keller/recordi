@@ -94,7 +94,8 @@ public final class JobStore {
     public func successful(_ source: Source) -> Bool {
         guard let c = try? readJSON(Completion.self, marker(source)), c.source == source,
               c.outputs == ["txt"] else { return false }
-        return c.outputs.allSatisfy { fm.fileExists(atPath: paths.transcripts.appendingPathComponent(source.basename + "." + $0).path) }
+        // Completion belongs to the unchanged audio, not to a user-editable transcript name.
+        return true
     }
     @discardableResult public func enqueue(_ url: URL) throws -> Bool {
         let lock = try FileLock(paths.state.appendingPathComponent("queue.lock"), wait: true)
@@ -128,9 +129,24 @@ public final class JobStore {
         }
     }
     public func latest() -> URL? {
-        let markers = (try? fm.contentsOfDirectory(at: paths.completions, includingPropertiesForKeys: nil)) ?? []
-        return markers.filter { $0.lastPathComponent.hasSuffix(".recordi-complete.json") }
-            .compactMap { try? readJSON(Completion.self, $0) }.filter { successful($0.source) }
-            .max { $0.completed < $1.completed }.map { paths.transcripts.appendingPathComponent($0.source.basename + ".txt") }
+        // Resolve from the actual files so Finder can reveal renamed transcripts too.
+        let files = (try? fm.contentsOfDirectory(at: paths.transcripts,
+            includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey])) ?? []
+        return files.filter { $0.pathExtension.lowercased() == "txt" }
+            .compactMap { url -> (URL, Date)? in
+                guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]),
+                      values.isRegularFile == true, let date = values.contentModificationDate else { return nil }
+                return (url, date)
+            }.max { $0.1 < $1.1 }?.0
+    }
+}
+
+public struct AppRecordingStatus: Codable {
+    public let reply: SessionReply
+    public let pid: Int32
+    public let updated: Date
+    public let backend: String
+    public init(reply: SessionReply, pid: Int32, backend: String) {
+        self.reply = reply; self.pid = pid; self.backend = backend; updated = Date()
     }
 }

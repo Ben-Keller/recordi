@@ -41,11 +41,12 @@ if [[ -z "$AH" ]]; then
     if [[ -d "$candidate" ]]; then AH="$candidate"; break; fi
   done
 fi
-if [[ ! -d "$AH" ]]; then
+if [[ "$(/usr/bin/sw_vers -productVersion | awk -F. '{print ($1 * 100 + $2)}')" -lt 1402 && ! -d "$AH" ]]; then
   echo 'Install Audio Hijack in Applications, then run Set Up Recordi again.'
   if [[ "$TEST_MODE" == 0 ]]; then /usr/bin/open 'https://rogueamoeba.com/audiohijack/'; fi
   exit 1
 fi
+[[ -d "$AH" ]] || AH=""
 printf 'Setting up Recordi. No Homebrew, developer tools, or signing certificate is needed.\n'
 if ! check_model; then
   SOURCE="${RECORDI_MODEL_SOURCE:-}"
@@ -79,28 +80,33 @@ if [[ -e "$APP" ]]; then
 fi
 # Test homes must never quit the real user's app.
 if [[ "$TEST_MODE" == 0 && -x "$APP/Contents/MacOS/Recordi" ]]; then
-  setup_step 'Close the installed Recordi app' "$APP/Contents/MacOS/Recordi" --quit-app
+  close_for_update() {
+    "$BUNDLE/Contents/MacOS/Recordi" --prepare-update || return $?
+    "$BUNDLE/Contents/MacOS/Recordi" --quit-app || return $?
+    "$BUNDLE/Contents/MacOS/Recordi" --prepare-update
+  }
+  setup_step 'Wait for recording/transcription to finish and close Recordi' close_for_update
 fi
-/usr/bin/ditto "$BUNDLE" "$APP"
+setup_step 'Install the verified app' replace_recordi_app "$BUNDLE" "$APP"
 EXE="$APP/Contents/MacOS/Recordi"
 WHISPER="$APP/Contents/Helpers/whisper-cli"
 configure_and_verify() {
   "$EXE" --configure "$WHISPER" "$AH" "$MODEL" || return $?
   verify_setup_files "$SUPPORT"
 }
-setup_step 'Configure Recordi and generate Audio Hijack scripts' configure_and_verify
+setup_step 'Configure Recordi and optional fallback scripts' configure_and_verify
 echo 'Checking transcription using public sample audio (no microphone recording)…'
 setup_step 'Verify sample transcription' "$ROOT/scripts/smoke-transcription.sh" "$EXE" "$WHISPER" "$MODEL" "$AH"
 verify_setup_files "$SUPPORT"
-printf 'Setup verified. Audio Hijack scripts are ready in:\n%s/commands/\n' "$SUPPORT"
+echo 'Setup verified. Start Recording and approve microphone and system-audio-only access.'
 if [[ "$UPDATING" == 1 ]]; then
-  echo 'Update verified. Your existing Audio Hijack session is ready to keep using; no routing setup is needed.'
+  echo 'Update verified. Your recordings and settings are preserved.'
 else
-  echo 'Recordi is installed. Follow the included Audio Hijack setup guide to finish.'
+  echo 'Recordi is installed. Follow the included setup guide for permissions and a short recording test.'
 fi
 if [[ "$TEST_MODE" == 0 ]]; then
   setup_step 'Open Recordi' /usr/bin/open "$APP"
   if [[ "$UPDATING" == 0 ]]; then
-    /usr/bin/open "$ROOT/Start Here.html" || echo 'Open Start Here.html in the setup folder for the remaining Audio Hijack instructions.'
+    /usr/bin/open "$ROOT/Start Here.html" || echo 'Open Start Here.html in the setup folder for the remaining setup instructions.'
   fi
 fi

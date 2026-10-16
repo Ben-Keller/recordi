@@ -18,4 +18,4 @@ if [[ -d "$APP" ]]; then
 fi
 rm -rf "$SUPPORT/commands" "$SUPPORT/queue" "$SUPPORT/state"
 rm -f "$SUPPORT/config.json"
-echo 'Recordi removed. Recordings, transcripts, logs and the model were kept. Remove its Recording Stop automation in Audio Hijack manually.'
+echo 'Recordi removed. Recordings, transcripts, logs and the model were kept. If you used the optional Audio Hijack fallback, remove its Recording Stop automation manually.'
