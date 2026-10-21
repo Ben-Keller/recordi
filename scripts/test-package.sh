@@ -12,8 +12,12 @@ trap 'rm -rf "$WORK"' EXIT
 PACKAGE="$WORK/Unpacked elsewhere/Recordi Setup"
 APP="$PACKAGE/Recordi.app"
 /usr/bin/codesign --verify --deep --strict "$APP"
+for artwork in fold flow terrain weave facet mist; do
+  resource="$APP/Contents/Resources/LibraryBackgrounds/$artwork.png"
+  [[ -s "$resource" ]] || { printf 'Missing packaged library artwork: %s\n' "$resource" >&2; exit 1; }
+done
 [[ -s "$APP/Contents/Resources/Licenses/SpeexDSP.txt" ]]
-[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" == 0.3.0 ]]
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" == 0.4.0 ]]
 /usr/libexec/PlistBuddy -c 'Print :NSAudioCaptureUsageDescription' "$APP/Contents/Info.plist" >/dev/null
 if /usr/libexec/PlistBuddy -c 'Print :NSScreenCaptureUsageDescription' "$APP/Contents/Info.plist" >/dev/null 2>&1; then exit 1; fi
 if /usr/bin/otool -L "$APP/Contents/MacOS/Recordi" | grep -q ScreenCaptureKit; then exit 1; fi
@@ -36,6 +40,11 @@ printf 'preserve transcript' > "$DATA/transcripts/keep.txt"
 BEFORE="$(shasum -a 256 "$RECORDI_HOME/Library/Application Support/Recordi/models/ggml-large-v3-turbo.bin")"
 # Updates must keep custom model and Audio Hijack paths without environment overrides.
 SUPPORT="$RECORDI_HOME/Library/Application Support/Recordi"
+mkdir -p "$SUPPORT/Library/Logos"
+/usr/bin/sqlite3 "$SUPPORT/Library/library.sqlite" 'CREATE TABLE fixture(value TEXT); INSERT INTO fixture VALUES("keep project metadata");'
+printf 'keep logo' > "$SUPPORT/Library/Logos/fixture.png"
+printf '{"hasAPIKey":false,"automaticSummaries":false}' > "$SUPPORT/Library/preferences.json"
+LIBRARY_BEFORE="$(shasum -a 256 "$SUPPORT/Library/library.sqlite")"
 CUSTOM_MODEL="$RECORDI_HOME/Custom models/model.bin"
 mkdir -p "$(dirname "$CUSTOM_MODEL")"
 mv "$SUPPORT/models/ggml-large-v3-turbo.bin" "$CUSTOM_MODEL"
@@ -57,6 +66,9 @@ export RECORDI_MODEL_SOURCE="$WORK/not-a-model"
 [[ "$(cat "$DATA/transcripts/keep.txt")" == 'preserve transcript' ]]
 [[ "$BEFORE" == "$(shasum -a 256 "$CUSTOM_MODEL")" ]]
 [[ "$(cat "$SUPPORT/state/update-test")" == 'preserve state' ]]
+[[ "$LIBRARY_BEFORE" == "$(shasum -a 256 "$SUPPORT/Library/library.sqlite")" ]]
+[[ "$(cat "$SUPPORT/Library/Logos/fixture.png")" == 'keep logo' ]]
+[[ "$(/usr/bin/plutil -extract automaticSummaries raw "$SUPPORT/Library/preferences.json")" == false ]]
 grep -q 'Update verified' "$SUPPORT/setup.log"
 CONFIG="$RECORDI_HOME/Library/Application Support/Recordi/config.json"
 [[ "$(plutil -extract whisper raw "$CONFIG")" == "$RECORDI_HOME/Applications/Recordi.app/Contents/Helpers/whisper-cli" ]]

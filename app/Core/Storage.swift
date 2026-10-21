@@ -15,7 +15,7 @@ public func atomic<T: Encodable>(_ value: T, to url: URL) throws {
 public func readJSON<T: Decodable>(_ type: T.Type, _ url: URL) throws -> T {
     try JSONDecoder().decode(type, from: Data(contentsOf: url))
 }
-public struct Paths {
+public struct Paths: Sendable {
     public let home: URL
     public init(home: URL = fm.homeDirectoryForCurrentUser) { self.home = home }
     public var support: URL { home.appendingPathComponent("Library/Application Support/Recordi") }
@@ -80,6 +80,9 @@ public struct Completion: Codable {
     public let source: Source
     public let completed: Date
     public let outputs: [String]
+    public init(source: Source, completed: Date = Date(), outputs: [String] = ["txt"]) {
+        self.source = source; self.completed = completed; self.outputs = outputs
+    }
 }
 public final class JobStore {
     public let paths: Paths

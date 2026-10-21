@@ -46,6 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     var runtimeError: String?
     var panel: NSWindow?
     var diagnosticsText: NSTextField?
+    var libraryModel: LibraryModel?
+    var libraryWindow: MeetingLibraryWindowController?
     var quitting = false
     init(paths: Paths) {
         self.paths = paths; store = JobStore(paths)
@@ -62,7 +64,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 if count > 0 { DispatchQueue.main.async { self.healthNotice("Recovered \(count) interrupted native recording(s). Transcription is queued.") } }
             } catch { DispatchQueue.main.async { self.runtimeError = "Recording recovery: " + error.localizedDescription } }
         }
-        NSApp.setActivationPolicy(.accessory)
+        NSApp.setActivationPolicy(.regular)
+        installApplicationMenu()
+        libraryModel = LibraryModel(paths: paths)
+        libraryModel?.canScan = { [weak self] in
+            guard let self else { return false }
+            return !self.native.running && !self.capture.busy && self.capture.running == false
+        }
+        libraryModel?.canDeleteRecording = { [weak self] in
+            guard let self else { return false }
+            return !self.quitting && !self.native.running && !self.capture.busy && self.capture.running == false
+                && !self.importing && !self.scanBusy && !self.deletingRecording
+        }
+        libraryModel?.backups.canRestore = { [weak self] in
+            guard let self else { return false }
+            return !self.quitting && !self.native.running && !self.capture.busy && self.capture.running == false
+                && !self.importing && !self.scanBusy && self.worker == nil && !self.deletingRecording
+                && self.libraryModel?.refreshing == false && self.libraryModel?.summaryBusy == false
+                && !self.jobs.contains(where: { ["pending", "processing"].contains($0.status) })
+        }
+        libraryModel?.onTranscribe = { [weak self] in self?.transcribeRecording() }
         let rememberPosition = ProcessInfo.processInfo.environment["RECORDI_SMOKE_TEST"] != "1"
         let positionKey = "NSStatusItem Preferred Position Recordi"
         // Seed only once; preserve subsequent Command-drag placement chosen by the user.
@@ -100,6 +121,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.pulse() }
         RunLoop.main.add(timer!, forMode: .common) // Keep the meter updating while the menu is open.
+        if ProcessInfo.processInfo.environment["RECORDI_LIBRARY_SMOKE"] == "1" {
+            timer?.invalidate()
+            runLibrarySmoke()
+            return
+        }
+        if ProcessInfo.processInfo.environment["RECORDI_OPEN_LIBRARY"] == "1" {
+            DispatchQueue.main.async { self.openLibrary() }
+        }
         if ProcessInfo.processInfo.environment["RECORDI_NATIVE_SMOKE"] == "1" {
             Task { @MainActor in
                 do {
@@ -161,7 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         guard !quitting else { return }
         tick += 1
         if tick % 2 == 0 { refreshJobs(); startWorker() }
-        if tick % 15 == 0 { recover(); auditRecordingSetup(); checkForSilence() }
+        if tick % 15 == 0 { recover(); auditRecordingSetup(); checkForSilence(); libraryModel?.refresh() }
         // Scan before starting a status request: query() marks capture busy synchronously.
         // The old order made every 15-second scan skip, since status also runs every 5 seconds.
         if tick % (capture.error == nil ? 5 : 30) == 0 { query("status") }
@@ -294,6 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
     }
     func query(_ action: String) {
+        guard action != "start" || !deletingRecording else { return }
         if useNative { queryNative(action); return }
         guard !quitting, capture.begin(action) else { return }
         render()
@@ -416,6 +446,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             jobs = try store.jobs()
             refreshLatest()
             var notificationsChanged = false
+            var transcriptCompleted = false
             for job in jobs where job.status == "complete" || job.status == "failed" {
                 let key = "\(job.status)-\(job.attempts)"
                 if notified[job.source.id] != key {
@@ -426,9 +457,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                     UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: job.source.id + key, content: content, trigger: nil))
                     notified[job.source.id] = key
                     notificationsChanged = true
+                    transcriptCompleted = transcriptCompleted || job.status == "complete"
                 }
             }
             if notificationsChanged { try atomic(notified, to: paths.state.appendingPathComponent("notified.json")) }
+            if transcriptCompleted { libraryModel?.refresh() }
         } catch { runtimeError = error.localizedDescription }
     }
     func refreshLatest() {
@@ -443,7 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
     }
     func startWorker() {
-        guard worker == nil, jobs.contains(where: { ["pending", "processing"].contains($0.status) }), !quitting else { return }
+        guard worker == nil, jobs.contains(where: { ["pending", "processing"].contains($0.status) }), !quitting, !deletingRecording else { return }
         let process = Process(); process.executableURL = paths.executable; process.arguments = ["--work-one"]
         do {
             let log = paths.logs.appendingPathComponent("Recordi.log")
@@ -452,13 +485,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             process.standardInput = FileHandle.nullDevice; process.standardOutput = handle; process.standardError = handle
             process.terminationHandler = { [weak self] _ in DispatchQueue.main.async {
                 guard let self else { return }; self.worker = nil; try? self.workerOutput?.close(); self.workerOutput = nil
-                self.refreshJobs(); self.render()
+                self.refreshJobs(); self.libraryModel?.refresh(); self.render()
             } }
             try process.run(); worker = process
         } catch { runtimeError = error.localizedDescription }
     }
     func recover() {
-        guard !scanBusy else { return }
+        guard !scanBusy, !deletingRecording else { return }
         scanBusy = true
         let idle = capture.running == false && !capture.busy
         scannerQueue.async {
@@ -500,8 +533,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         menu.autoenablesItems = false
         let title = capture.busy ? (capture.running == nil ? "Checking recorder…" : "Updating…") : (recording ? "Stop Recording" : "Start Recording")
-        _ = item(title, #selector(toggleRecording), enabled: !capture.busy && capture.running != nil)
-        _ = item(importing ? "Importing Recording…" : "Transcribe Recording…", #selector(transcribeRecording), enabled: !importing)
+        _ = item(title, #selector(toggleRecording), enabled: !capture.busy && capture.running != nil && !deletingRecording)
+        _ = item(importing ? "Importing Recording…" : "Transcribe Recording…", #selector(transcribeRecording), enabled: !importing && !deletingRecording)
         if recording { _ = item("Recording: " + elapsed, nil, enabled: false) }
         _ = item(recording ? "Recorded audio: " + levelDescription : "Audio level: Not recording", nil, enabled: false)
         let count = jobs.filter { ["pending", "processing"].contains($0.status) }.count
@@ -511,6 +544,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let failed = jobs.filter { $0.status == "failed" }.count
         if failed > 0 { _ = item("\(failed) failed — Diagnostics", #selector(diagnostics)) }
         desired.append(.separator())
+        _ = item("Meeting Library…", #selector(openLibrary))
+        _ = item("Settings…", #selector(openSettings))
         _ = item("Open Recordi Folder", #selector(openRecordi))
         _ = item("Open Latest Transcript", #selector(openLatest), enabled: latest != nil)
         let silence = item("Stop After 5 Minutes of Silence", #selector(toggleSilenceStop))
@@ -533,8 +568,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         diagnosticsText?.stringValue = diagnosticSummary()
     }
     @objc func toggleRecording() { query(capture.running == true ? "stop" : "start") }
+    private var deletingRecording: Bool {
+        !(libraryModel?.deletingIDs.isEmpty ?? true) || (libraryModel?.backups.restoring ?? false) || (libraryModel?.loading ?? true)
+    }
     @objc func transcribeRecording() {
-        guard !importing else { return }
+        guard !importing, !deletingRecording else { return }
         let picker = NSOpenPanel()
         picker.title = "Transcribe Recording"
         picker.message = "Choose an MP3, FLAC or WAV file. A copy will be kept in Recordi; the transcript will appear in transcripts."
@@ -543,7 +581,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         picker.allowsMultipleSelection = false
         picker.allowedContentTypes = ["mp3", "flac", "wav"].compactMap { UTType(filenameExtension: $0) }
         NSApp.activate(ignoringOtherApps: true)
-        guard picker.runModal() == .OK, let url = picker.url else { return }
+        guard picker.runModal() == .OK, let url = picker.url, !deletingRecording else { return }
         importing = true; render()
         DispatchQueue.global(qos: .userInitiated).async {
             let accessed = url.startAccessingSecurityScopedResource()
@@ -574,6 +612,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         NSWorkspace.shared.open(URL(string: "https://github.com/Ben-Keller/recordi/releases/latest")!)
     }
     @objc func openRecordi() { NSWorkspace.shared.open(paths.recordi) }
+    @objc func openLibrary() {
+        guard let libraryModel else { return }
+        if libraryWindow == nil { libraryWindow = MeetingLibraryWindowController(model: libraryModel) }
+        libraryWindow?.show()
+    }
+    @objc func focusLibrarySearch() {
+        openLibrary()
+        NotificationCenter.default.post(name: .recordiLibrarySearch, object: nil)
+    }
+    @objc func openSettings() {
+        openLibrary()
+        libraryModel?.settingsPresented = true
+    }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openLibrary(); return true
+    }
+    func installApplicationMenu() {
+        let main = NSMenu()
+        let appItem = NSMenuItem(); let appMenu = NSMenu()
+        let library = NSMenuItem(title: "Meeting Library…", action: #selector(openLibrary), keyEquivalent: "l")
+        library.target = self; appMenu.addItem(library)
+        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        settings.target = self; appMenu.addItem(settings)
+        appMenu.addItem(.separator())
+        let quitItem = NSMenuItem(title: "Quit Recordi", action: #selector(quit), keyEquivalent: "q")
+        quitItem.target = self; appMenu.addItem(quitItem)
+        appItem.submenu = appMenu; main.addItem(appItem)
+        let editItem = NSMenuItem(); let editMenu = NSMenu(title: "Edit")
+        for (title, selector, key) in [("Undo", "undo:", "z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"), ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a")] {
+            editMenu.addItem(NSMenuItem(title: title, action: Selector(selector), keyEquivalent: key))
+        }
+        editMenu.addItem(.separator())
+        let search = NSMenuItem(title: "Search Meetings", action: #selector(focusLibrarySearch), keyEquivalent: "f")
+        search.target = self; editMenu.addItem(search)
+        editItem.submenu = editMenu; main.addItem(editItem)
+        let windowItem = NSMenuItem(); let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(NSMenuItem(title: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        windowMenu.addItem(NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
+        windowItem.submenu = windowMenu; main.addItem(windowItem)
+        NSApp.windowsMenu = windowMenu; NSApp.mainMenu = main
+    }
     @objc func openLatest() { if let latest { NSWorkspace.shared.activateFileViewerSelecting([latest]) } }
     @objc func toggleLogin() {
         do {
@@ -627,25 +706,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let url = jobs.last(where: { $0.status == "failed" }).map { paths.logs.appendingPathComponent($0.source.basename + ".log") } ?? paths.logs
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
-    @objc func quit() { NSApp.terminate(nil) }
+    @objc func quit() {
+        // Enter AppKit termination from the run loop, not while holding Swift's main actor.
+        // Its nested termination loop must be able to run the asynchronous save/capture drain.
+        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
+    }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if useNative && capture.busy { healthNotice("Please wait for the recording operation to finish, then quit again."); return .terminateCancel }
-        quitting = true; timer?.invalidate()
-        if native.running {
-            Task { @MainActor in
+        quitting = true; timer?.invalidate(); libraryModel?.shutdown()
+        Task { @MainActor in
+            if native.running {
                 do { if let file = try await native.stop() { try await finishNative(file) } }
                 catch { healthNotice("Could not finalize recording: " + error.localizedDescription) }
-                if let worker, worker.isRunning { worker.terminate(); await Task.detached { worker.waitUntilExit() }.value }
-                NSApp.reply(toApplicationShouldTerminate: true)
             }
-            return .terminateLater
-        }
-        if let activity = sleepActivity { ProcessInfo.processInfo.endActivity(activity); sleepActivity = nil }
-        guard let worker, worker.isRunning else { return .terminateNow }
-        worker.terminate()
-        DispatchQueue.global().async {
-            worker.waitUntilExit()
-            DispatchQueue.main.async { NSApp.reply(toApplicationShouldTerminate: true) }
+            if let activity = sleepActivity { ProcessInfo.processInfo.endActivity(activity); sleepActivity = nil }
+            if let worker, worker.isRunning { worker.terminate(); await Task.detached { worker.waitUntilExit() }.value }
+            await libraryModel?.finishDiskWrites()
+            NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
     }

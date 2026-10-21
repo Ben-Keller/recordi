@@ -12,6 +12,12 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$ROOT/.build/release/Recordi" "$APP/Contents/MacOS/Recordi"
 cp "$ROOT/assets/Recordi.icns" "$APP/Contents/Resources/Recordi.icns"
 cp "$ROOT/assets/MenuRecorder.png" "$APP/Contents/Resources/MenuRecorder.png"
+mkdir -p "$APP/Contents/Resources/LibraryBackgrounds"
+for artwork in fold flow terrain weave facet mist; do
+  source_artwork="$ROOT/assets/library-backgrounds/$artwork.png"
+  [[ -s "$source_artwork" ]] || { printf 'Missing library artwork: %s\n' "$source_artwork" >&2; exit 1; }
+  cp "$source_artwork" "$APP/Contents/Resources/LibraryBackgrounds/$artwork.png"
+done
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -22,12 +28,12 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Recordi</string>
 <key>CFBundleIconFile</key><string>Recordi</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.3.0</string>
-<key>CFBundleVersion</key><string>5</string>
+<key>CFBundleShortVersionString</key><string>0.4.0</string>
+<key>CFBundleVersion</key><string>23</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSMicrophoneUsageDescription</key><string>Recordi records your microphone locally to transcribe meetings and cancel speaker echo.</string>
 <key>NSAudioCaptureUsageDescription</key><string>Recordi records computer audio locally for meeting transcripts and speaker echo cancellation.</string>
-<key>LSUIElement</key><true/>
+<key>LSUIElement</key><false/>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST

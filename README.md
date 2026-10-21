@@ -1,6 +1,6 @@
 # Recordi
 
-Version 0.3.0 · local recording and transcription for macOS.
+Version 0.4.0 · local recording, transcription and a searchable meeting library for macOS.
 
 A personal macOS menu-bar recorder with local Whisper transcription. On macOS 14.2+, Recordi captures the macOS default microphone and uses a private, unmuted Core Audio tap for computer audio. SpeexDSP uses that computer audio as a reference to reduce speaker pickup in the microphone. Audio Hijack is optional; turn off **Native Recording with Echo Cancellation** in the menu to use the legacy fallback. macOS 13–14.1 uses the fallback.
 
@@ -18,6 +18,57 @@ To transcribe an existing audio file, choose **Transcribe Recording…** from th
 
 Disable the menu option for deliberate long silent breaks. Enabling it mid-recording gives another five-minute grace period. This detects low audio levels, not whether a meeting has ended: background sound can keep recording going, while a genuine five-minute silent break can stop it. The finalized recording is retained after transcription.
 
+## Meeting Library
+
+Recordi appears in the Dock and menu bar. Clicking its Dock icon opens the library; closing the library window keeps Recordi running.
+
+Choose **Meeting Library…** from Recordi's menu. Existing MP3, FLAC and WAV recordings in `recordings/`, and TXT files in `transcripts/`, are cataloged automatically. Audio is cataloged while recording is idle; a finished transcript can enter the library immediately, even while another recording is underway. Importing into the library does not move files or retranscribe completed recordings.
+
+- **Find a meeting:** keyword search covers titles, descriptions, tags, summaries, full transcripts, meeting details and project names. Filter by project, attendee or date, and sort newest first, oldest first or by title. Search runs locally and works without an API key.
+- **Browse by date:** switch to **Calendar** at the top of the library. Browse months or choose **Today**, then click a day to reveal its meetings in time order below the calendar, with each recording’s length when available. Project colors carry into the calendar, and search, project, pin and people filters still apply. Click a meeting to open its transcript, summary and audio; **Back to Calendar** returns to the same month. The calendar uses each recording’s date in your Mac’s local time zone.
+- **Browse by person:** switch to **People** to see attendees with colorful initial avatars, meeting counts and their latest meeting date. Find a name and click their card to browse their conversations, then open a meeting for its summary, transcript and audio. Project, pin, date and meeting-search filters apply. The selected person carries into List and Calendar, where the **×** beside their name clears the filter. People come from saved meeting attendees; no contacts access or profile download is needed. Edit a meeting’s people to correct its attendee names.
+- **Organize by project:** each project has a distinct color and icon, or your own PNG/JPEG logo. Colorful project headers, badges and meeting cards make related meetings recognizable. Click **All projects** above **Pinned** in the sidebar to clear the selected project or pinned-only view. This works in List, Calendar and People and keeps your current person, date and search filters. AI can assign a supported existing project or create one from the meeting's content; you can edit projects yourself. Add a short project description to help future assignments. Right-click a project to edit it; deleting a project keeps its meetings.
+- **Pin important conversations:** click a conversation's pin, or right-click it and choose **Pin Conversation**. Pinned conversations stay at the top of their project, including Unassigned; the selected date/title sort applies within each group. **Pinned** in the sidebar collects pins from every project and supports the usual search and filters. The full library keeps its normal sort order. Pins are saved locally, survive AI refreshes and file renames, and follow a conversation when you move it to another project. Click the pin again to unpin.
+- **Edit meeting details:** title, description, project, attendees, tags, context and summary are editable. Display titles do not rename files. Your edits are kept when AI results refresh.
+- **Read and listen:** switch between Overview and Transcript, play the linked audio, and reveal the original files in Finder. Each recording has a waveform in its project’s color, with playback progress; click or drag to seek, or use the arrow keys when focused. Waveforms are generated locally in the background when you open a recording and cached while Recordi is running. Decisions and next steps can link to their supporting transcript passages.
+- **Delete an unwanted recording:** choose **Delete Recording…** from its **…** menu or right-click its card. Confirm to move the linked audio and transcript to the Mac’s Trash and remove the conversation’s saved details from the library. Files remain recoverable in Trash; summaries, tags and other library edits are removed. Finish active recording or transcription before deleting.
+
+Recordi keeps known file associations when files are renamed. An old renamed transcript may not have enough information to identify its recording safely. Select that transcript and choose **Link Recording…** to select the correct file inside `recordings/`; ambiguous files are not guessed or overwritten.
+
+### Settings and automatic organization
+
+Open **Settings…** from Recordi's menu, use the library's **Settings** button, or press **Command–,** while the library is active. Add your own OpenAI API key; it is saved for this macOS user in Keychain, not in the project or preferences file. The default model is `gpt-4.1-mini`; the Model setting can be changed to another compatible model available to your API account. API usage is billed separately from a ChatGPT subscription.
+
+Automatic organization is enabled by default once a key is saved. Existing meetings without summaries and newly completed transcripts enter a queue and are processed one at a time. There is no daily meeting limit. You can turn automatic organization off in Settings and generate results manually from a meeting instead.
+
+Each result fills a useful title, short description, summary, tags, project, attendees when supported, decisions and next steps. A supported project can be selected from your existing projects or created with its own color and icon. When the transcript does not establish a project or participant's identity, that field stays unassigned rather than inventing one. Extracted attendees require evidence of participation, such as a self-introduction or speaker label; **People mentioned** are kept separate. This extracts names from the transcript, not voice identification or speaker-by-speaker audio diarization.
+
+All generated meeting details can be edited later, and refreshes preserve your edits. Use **Organize Meeting** or **Refresh AI Details** on an individual meeting. Failures appear on the meeting and can be retried there; they are not retried repeatedly in the background. Changes to a transcript or meeting context mark its summary as outdated. You can also use **Organize Meetings Without Summaries…** in the list's menu to process a filtered selection manually.
+
+Summary requests send the transcript text, meeting details and project names/descriptions to OpenAI. Audio is not sent to OpenAI. Requests use `store: false`; this is not a guarantee of zero retention under OpenAI's [API data controls](https://developers.openai.com/api/docs/guides/your-data). Recording, transcription, searching and manual organization remain local. No key or AI processing is required to use the library.
+
+### Sync transcripts and metadata with Google Drive
+
+Recordi automatically keeps a portable copy of your meeting organization in `~/Documents/Recordi/transcripts/Metadata/`. Titles, descriptions, summaries, projects, attendees, tags, pins, decisions and next steps are saved in `Metadata/library.json`; project logos are saved in `Metadata/Logos/`. Your TXT files stay directly in `transcripts/`. There is no separate backup destination to configure and no extra copy of your audio.
+
+1. Install [Google Drive for desktop](https://www.google.com/drive/download/) and sign in.
+2. Open Recordi’s **Settings → Backups → Show Transcripts Folder** to find the folder. Metadata is saved automatically; **Save Now** requests an immediate refresh.
+3. In Google Drive’s preferences, add **`~/Documents/Recordi/transcripts`** as a folder from your computer and choose **Sync with Google Drive**. Include its **Metadata** subfolder. [Google’s setup guide](https://support.google.com/drive/answer/10838124?hl=en) explains the desktop app.
+4. Wait for Google Drive to finish syncing. Recordi reports when metadata is saved locally; Drive reports when the folder has uploaded.
+
+Metadata updates after completed transcripts, AI organization and your edits. Unchanged metadata is left untouched to avoid needless uploads. The working database stays in Application Support. This export contains no audio, API key, transcription model, process state or live database. Recording lengths and existing summaries remain available when restoring without audio.
+
+This is a portable copy for recovery, not a live shared library or a version-history system. Drive propagates edits and deletions to synced files. Keep a separate historical backup if you need to recover earlier deleted meetings. Audio recordings remain in `recordings/` and need their own backup if you want to preserve them off this Mac.
+
+To restore on a new or empty installation:
+
+1. Install Recordi normally. Download the complete **transcripts** folder from Drive, including **Metadata** and **Metadata/Logos**, and make its files available offline.
+2. In **Settings → Backups**, choose **Restore from Folder…** and select that downloaded transcripts folder. Finish recording and processing first.
+3. Recordi validates the files, then copies the transcripts and restores their saved organization into an empty library. It does not overwrite or merge an existing library. Existing summaries are restored without new API requests.
+4. Enter your OpenAI API key again and enable automatic organization if wanted. Audio is not restored by this folder export.
+
+If the full transcripts folder is already in `~/Documents/Recordi/transcripts` before Recordi first opens an empty library, Recordi reads its metadata before indexing the TXT files. This preserves titles, projects and pins instead of importing them as new, unorganized meetings. Older separate backups made by build 22 remain on disk; the new automatic export does not modify them.
+
 ## Easy setup (Apple Silicon)
 
 1. Download **Recordi-Apple-Silicon.zip** from the [latest release](https://github.com/Ben-Keller/recordi/releases/latest), signed in to the GitHub account with access to this private repository.
@@ -26,7 +77,7 @@ Disable the menu option for deliberate long silent breaks. Enabling it mid-recor
 4. Choose **Download** for the 1.6 GB model or **Use Existing File** to reuse `ggml-large-v3-turbo.bin` from another Mac. An installed model is reused automatically.
 5. On macOS 14.2+, start recording and approve microphone and system-audio-only access. On macOS 13–14.1, configure the Audio Hijack fallback below. Try a short recording with both sources.
 
-The download includes the app and a self-contained Whisper engine. **No Git, Homebrew, developer tools, or signing certificate is needed on the new Mac.** Internet is only needed if the model must be downloaded. To copy the existing model, find it under `~/Library/Application Support/Recordi/models/` on the first Mac. You can place it beside the setup file or select it when prompted.
+The download includes the app and a self-contained Whisper engine. **No Git, Homebrew, developer tools, or signing certificate is needed on the new Mac.** Setup needs internet if the model must be downloaded; optional AI summaries also need internet. To copy the existing model, find it under `~/Library/Application Support/Recordi/models/` on the first Mac. You can place it beside the setup file or select it when prompted.
 
 This personal package is signed with the project's local identity, **not notarized by Apple**. If macOS blocks the setup file or app, use **System Settings → Privacy & Security → Open Anyway** after the first opening attempt, as described in [Apple's instructions](https://support.apple.com/en-gb/102445). Keep the setup window open; after approving a blocked item, return to it and press Return to retry the failed step. Setup verifies configuration, optional Audio Hijack helper scripts, and a real sample transcription before reporting success. Errors and progress are saved to `~/Library/Application Support/Recordi/setup.log`. Do not disable Gatekeeper. Once installed, updates do not build or sign anything on the new Mac; normal macOS privacy permissions still apply.
 
@@ -114,20 +165,23 @@ Transcription disables previous-text carryover to reduce Whisper repetition loop
 
 ## Files and privacy
 
-Everything you work with is under `~/Documents/Recordi`:
+Audio, transcripts and logs are under `~/Documents/Recordi`:
 
 | Folder | Contents |
 | --- | --- |
 | `recordings/` | Finalized MP3, FLAC or WAV audio, preserved after transcription |
 | `recordings/In Progress/` | Temporary native capture/encoding files; readable interrupted WAVs recover on launch |
-| `transcripts/` | Plain text transcripts only |
+| `transcripts/` | Plain-text TXT transcripts |
+| `transcripts/Metadata/` | Automatically saved meeting organization and project logos for folder sync |
 | `logs/` | Processing and app logs |
 
 You can rename, move, or delete a finished transcript without triggering transcription again: completion is recorded against the unchanged audio file. **Open Latest Transcript** reveals the most recently modified TXT currently in `transcripts/`, including renamed files.
 
 **Open Recordi Folder** opens this folder. The model, queue, completion metadata, generated commands, and local configuration live in `~/Library/Application Support/Recordi/`.
 
-Recordings, transcripts, logs, model files, generated commands, signing material, and build output are excluded from Git. The committed audio fixtures are public JFK samples used only for tests. Recordi does not upload recordings or transcripts and does not configure syncing between Macs. Transcriptions can contain recognition errors.
+The library database, including its search index and meeting/project details, lives at `~/Library/Application Support/Recordi/Library/library.sqlite`. Project logos are in `Library/Logos/`, and AI preferences are in `Library/preferences.json`. The API key is stored separately in Keychain. Recordi automatically exports portable meeting details and project logos into `transcripts/Metadata/`, so syncing the transcripts folder also saves its organization. The export contains no live database or audio.
+
+Recordings, transcripts, logs, model files, generated commands, signing material, and build output are excluded from Git. The committed audio fixtures are public JFK samples used only for tests. Recordi uploads transcript text and relevant details for requested or enabled AI organization; audio is not uploaded. Automatic organization includes existing unsummarized meetings once a key is saved, unless you turn it off in Settings. It does not configure syncing between Macs. Transcriptions and generated metadata can contain errors.
 
 ## Update
 
@@ -137,11 +191,11 @@ For the packaged app:
 2. Download **Recordi-Apple-Silicon.zip** and extract the whole ZIP.
 3. Double-click **Update Recordi.command**. Keep the window open until **Update verified** appears; Recordi reopens automatically. **Set Up Recordi.command** also detects updates.
 
-Updates check that recording and transcription are idle; an older app without current status reporting must be quit manually first. They replace the app as a complete signed bundle, reuse the verified model (no 1.6 GB download), preserve recordings, transcripts, queue/state, and configured model/Audio Hijack paths, and regenerate local helper scripts. The optional Audio Hijack session/routing needs no setup again. On macOS 14.2+, leave **Native Recording with Echo Cancellation** enabled for direct capture; this preference is preserved if you previously changed it. Audio Hijack can remain closed when using native recording. The installer still runs a short public-sample transcription check. No Git, Homebrew, build tools or signing setup is needed on the other Mac.
+Updates check that recording and transcription are idle; an older app without current status reporting must be quit manually first. They replace the app as a complete signed bundle, reuse the verified model (no 1.6 GB download), preserve recordings, transcripts, library metadata/logos/preferences, queue/state, and configured model/Audio Hijack paths, and regenerate local helper scripts. The API key stays in Keychain. The optional Audio Hijack session/routing needs no setup again. On macOS 14.2+, leave **Native Recording with Echo Cancellation** enabled for direct capture; this preference is preserved if you previously changed it. Audio Hijack can remain closed when using native recording. The installer still runs a short public-sample transcription check. No Git, Homebrew, build tools or signing setup is needed on the other Mac.
 
 macOS may still require **Privacy & Security → Open Anyway** for a newly downloaded release because the app is not Apple-notarized. The menu link opens the releases page; it does not silently download or install updates.
 
-**Pushing source code alone does not publish an app update.** The maintainer must build, test and attach the ZIP to a GitHub release.
+**Pushing source code alone does not publish an app update.** The maintainer must build, test and attach the ZIP to a GitHub release. The release link supplies the most recently published build; changes in this checkout appear there only after a new ZIP is published.
 
 For a source checkout:
 
@@ -183,12 +237,12 @@ Before publishing, update the version/build in `scripts/build.sh`, commit and pu
 ./scripts/package.sh
 ./scripts/test-package.sh
 # Publish only after both commands succeed, using the version built above:
-gh release create v0.3.0 --target "$(git rev-parse HEAD)" --latest \
-  --title "Recordi 0.3.0" --notes-file docs/releases/v0.3.0.md \
+gh release create v0.4.0 --target "$(git rev-parse HEAD)" --latest \
+  --title "Recordi 0.4.0" --notes-file docs/releases/v0.4.0.md \
   .build/download/Recordi-Apple-Silicon.zip .build/download/SHA256SUMS.txt
 ```
 
-The release target must be the pushed commit used for the build; use a new version/tag for subsequent releases. The package test performs an isolated fresh install and update without Audio Hijack, checks clean app replacement, signatures, custom-path/model reuse and data/state preservation, and runs real MP3/FLAC/WAV transcriptions. Do not upload source archives as the installer. Notarization and automatic installation remain separate from this lightweight update flow.
+Write the corresponding release notes before publishing. The release target must be the pushed commit used for the build; use a new version/tag for subsequent releases. The package test performs an isolated fresh install and update without Audio Hijack, checks clean app replacement, signatures, custom-path/model reuse and data/state preservation, and runs real MP3/FLAC/WAV transcriptions. Do not upload source archives as the installer. Notarization and automatic installation remain separate from this lightweight update flow.
 
 ## Uninstall
 
@@ -201,4 +255,4 @@ For a source checkout, quit Recordi, then run:
 ./uninstall.sh
 ```
 
-Recordings, transcripts, logs, completion records, the model, and the signing identity are kept. If you used the fallback, remove the Recording Stop automation from Audio Hijack manually. Homebrew dependencies are kept.
+Recordings, transcripts, logs, library metadata/logos/preferences, completion records, the model, and the signing identity are kept. Use **Remove Key** in **Settings** before uninstalling if you also want to remove its OpenAI API key from Keychain. If you used the fallback, remove the Recording Stop automation from Audio Hijack manually. Homebrew dependencies are kept.

@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recordi — Abstract backgrounds</title>
+  <style>
+    :root { color-scheme: light; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #28282b; background: #f5f3ef; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1320px; margin: auto; padding: 64px 36px 32px; }
+    .eyebrow { color: #a04f3b; font-size: 12px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+    header { max-width: 720px; margin-bottom: 36px; }
+    h1 { font-size: clamp(32px, 4vw, 48px); font-weight: 650; letter-spacing: -.045em; line-height: 1.08; margin: 15px 0 18px; }
+    header p { max-width: 620px; font-size: 16px; line-height: 1.65; color: #68666a; margin: 0; }
+    .gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+    article { background: #fff; border: 1px solid #e5e1db; border-radius: 18px; overflow: hidden; }
+    .original { display: block; background: #fff; }
+    .original img { width: 100%; aspect-ratio: 2 / 1; object-fit: cover; display: block; }
+    .original:focus-visible { outline: 3px solid #a04f3b; outline-offset: -4px; }
+    .info { padding: 19px 20px 20px; }
+    .heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+    h2 { font-size: 21px; font-weight: 650; letter-spacing: -.025em; margin: 0; }
+    .number { color: #aaa4a0; font-size: 12px; font-variant-numeric: tabular-nums; }
+    .info p { font-size: 13px; line-height: 1.5; color: #777278; margin: 8px 0 18px; min-height: 39px; }
+    .previews { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .preview { position: relative; isolation: isolate; height: 78px; overflow: hidden; border-radius: 8px; background: var(--wash); display: flex; align-items: center; padding: 13px; }
+    .preview.dark { background: #29262c; color: #f1eaf0; }
+    .preview svg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; opacity: .30; color: var(--ink); pointer-events: none; }
+    .preview.dark svg { opacity: .38; color: var(--night); }
+    .preview span { font-size: 12px; font-weight: 600; letter-spacing: -.02em; }
+    .preview small { display: block; margin-top: 4px; font-size: 10px; font-weight: 400; opacity: .65; }
+    .download { display: inline-block; color: #666168; font-size: 12px; margin-top: 17px; text-underline-offset: 3px; }
+    a:hover { color: #a04f3b; }
+    footer { margin-top: 30px; padding: 21px 0 0; border-top: 1px solid #ded9d2; display: flex; justify-content: space-between; gap: 24px; color: #827c7d; font-size: 12px; line-height: 1.65; }
+    footer p { margin: 0; max-width: 780px; }
+    footer a { color: inherit; white-space: nowrap; text-underline-offset: 3px; }
+    @media (max-width: 1050px) { .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 620px) { main { padding: 36px 18px 24px; } .gallery { grid-template-columns: 1fr; gap: 18px; } footer { flex-direction: column; gap: 12px; } }
+  </style>
+</head>
+<body>
+  <!-- White becomes transparent; darker marks become the project color. -->
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <defs>
+      <filter id="ink-alpha" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  -.2126 -.7152 -.0722 0 1"/>
+      </filter>
+    </defs>
+  </svg>
+  <main>
+    <header>
+      <div class="eyebrow">Recordi · Visual collection</div>
+      <h1>Six textures.<br>A little more character.</h1>
+      <p>Monochrome artwork for project headers, conversation covers, and quiet interface backgrounds. Each composition leaves room to breathe. Choose a texture, add a project color, and keep the content in focus.</p>
+    </header>
+    <section class="gallery" aria-label="Abstract background collection">
+      <article style="--ink:#537cba;--night:#9ab6e0;--wash:#eef2f8">
+        <a class="original" href="fold.png" aria-label="Open Fold original"><img src="fold.png" alt="Angular folded planes with crisp creases and soft charcoal shading."></a>
+        <div class="info">
+          <div class="heading"><h2>Fold</h2><span class="number">01</span></div>
+          <p>Architectural planes. A structured setting for plans, systems, and focused work.</p>
+          <div class="previews">
+            <div class="preview"><svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><mask id="fold-mask" style="mask-type:alpha"><image href="fold.png" width="200" height="100" filter="url(#ink-alpha)"/></mask></defs><rect width="200" height="100" fill="currentColor" mask="url(#fold-mask)"/></svg><span>Project notes<small>Light surface</small></span></div>
+            <div class="preview dark"><svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="200" height="100" fill="currentColor" mask="url(#fold-mask)"/></svg><span>Project notes<small>Dark surface</small></span></div>
+          </div>
+          <a class="download" href="fold.png" download>Download original PNG</a>
+        </div>
+      </article>
+      <article style="--ink:#33836a;--night:#8bc6ae;--wash:#edf4f0">
+        <a class="original" href="flow.png" aria-label="Open Flow original"><img src="flow.png" alt="Open sweeping ink gestures with irregular dry-brush edges."></a>
+        <div class="info">
+          <div class="heading"><h2>Flow</h2><span class="number">02</span></div>
+          <p>Expressive ink ribbons. A sense of movement for ideas and conversations.</p>
+          <div class="previews">
+            <div class="preview"><svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><mask id="flow-mask" style="mask-type:alpha"><image href="flow.png" width="200" height="100" filter="url(#ink-alpha)"/></mask></defs><rect width="200" height="100" fill="currentColor" mask="url(#flow-mask)"/></svg><span>Fresh ideas<small>Light surface</small></span></div>
+            <div class="preview dark"><svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="200" height="100" fill="currentColor" mask="url(#flow-mask)"/></svg><span>Fresh ideas<small>Dark surface</small></span></div>
+          </div>
+          <a class="download" href="flow.png" download>Download original PNG</a>
+        </div>
+      </article>
+      <article style="--ink:#7e883d;--night:#bdc78a;--wash:#f1f3e9">
+        <a class="original" href="terrain.png" aria-label="Open Terrain original"><img src="terrain.png" alt="Open diagonal contour lines and layered graphite ridges."></a>
+        <div class="info">
+          <div class="heading"><h2>Terrain</h2><span class="number">03</span></div>
+          <p>Layered contours. Detail and depth for research, exploration, and long projects.</p>
+          <div class="previews">
+            <div class="preview"><svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><mask id="terrain-mask" style="mask-type:alpha"><image href="terrain.png" width="200" height="100" filter="url(#ink-alpha)"/></mask></defs><rect width="200" height="100" fill="currentColor" mask="url(#terrain-mask)"/></svg><span>Field notes<small>Light surface</small></span></div>
+            <div class="preview dark"><svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="200" height="100" fill="currentColor" mask="url(#terrain-mask)"/></svg><span>Field notes<small>Dark surface</small></span></div>
+          </div>
+          <a class="download" href="terrain.png" download>Download original PNG</a>
+        </div>
+      </article>
+      <article style="--ink:#348b9c;--night:#89c6d4;--wash:#eaf3f5">
+        <a class="original" href="weave.png" aria-label="Open Weave original"><img src="weave.png" alt="Airy diagonal graphite threads crossing in an irregular open weave."></a>
+        <div class="info">
+          <div class="heading"><h2>Weave</h2><span class="number">04</span></div>
+          <p>Interlaced threads. Connection and rhythm for collaboration and shared work.</p>
+          <div class="previews">
+            <div class="preview"><svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><mask id="weave-mask" style="mask-type:alpha"><image href="weave.png" width="200" height="100" filter="url(#ink-alpha)"/></mask></defs><rect width="200" height="100" fill="currentColor" mask="url(#weave-mask)"/></svg><span>Working together<small>Light surface</small></span></div>
+            <div class="preview dark"><svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="200" height="100" fill="currentColor" mask="url(#weave-mask)"/></svg><span>Working together<small>Dark surface</small></span></div>
+          </div>
+          <a class="download" href="weave.png" download>Download original PNG</a>
+        </div>
+      </article>
+      <article style="--ink:#7656b0;--night:#b7a0db;--wash:#f2edf8">
+        <a class="original" href="facet.png" aria-label="Open Facet original"><img src="facet.png" alt="Sparse overlapping polygonal planes in translucent shades of gray."></a>
+        <div class="info">
+          <div class="heading"><h2>Facet</h2><span class="number">05</span></div>
+          <p>Offset geometric planes. A distinct edge for strategy, design, and new directions.</p>
+          <div class="previews">
+            <div class="preview"><svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><mask id="facet-mask" style="mask-type:alpha"><image href="facet.png" width="200" height="100" filter="url(#ink-alpha)"/></mask></defs><rect width="200" height="100" fill="currentColor" mask="url(#facet-mask)"/></svg><span>New perspectives<small>Light surface</small></span></div>
+            <div class="preview dark"><svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="200" height="100" fill="currentColor" mask="url(#facet-mask)"/></svg><span>New perspectives<small>Dark surface</small></span></div>
+          </div>
+          <a class="download" href="facet.png" download>Download original PNG</a>
+        </div>
+      </article>
+      <article style="--ink:#ad772d;--night:#d6b17a;--wash:#f8f1e8">
+        <a class="original" href="mist.png" aria-label="Open Mist original"><img src="mist.png" alt="Soft wisps of charcoal pigment drifting into a quiet white background."></a>
+        <div class="info">
+          <div class="heading"><h2>Mist</h2><span class="number">06</span></div>
+          <p>A diffuse pigment wash. A gentle backdrop for reflections and quieter spaces.</p>
+          <div class="previews">
+            <div class="preview"><svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><mask id="mist-mask" style="mask-type:alpha"><image href="mist.png" width="200" height="100" filter="url(#ink-alpha)"/></mask></defs><rect width="200" height="100" fill="currentColor" mask="url(#mist-mask)"/></svg><span>Looking back<small>Light surface</small></span></div>
+            <div class="preview dark"><svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="200" height="100" fill="currentColor" mask="url(#mist-mask)"/></svg><span>Looking back<small>Dark surface</small></span></div>
+          </div>
+          <a class="download" href="mist.png" download>Download original PNG</a>
+        </div>
+      </article>
+    </section>
+    <footer>
+      <p>Created with built-in image generation. Originals stay monochrome and reusable; the app removes white, applies the project color, and softens the artwork behind content. Keep these as background accents and preserve plenty of negative space.</p>
+      <a href="prompts.json">View generation prompts ↗</a>
+    </footer>
+  </main>
+</body>
+</html>

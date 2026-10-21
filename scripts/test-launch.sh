@@ -15,6 +15,8 @@ STATE="$TEST_HOME/Library/Application Support/Recordi/state"
 /usr/bin/grep -q 'Stop After 5 Minutes of Silence' "$STATE/launch-smoke.json"
 /usr/bin/grep -q 'Download Updates' "$STATE/launch-smoke.json"
 /usr/bin/grep -q 'Transcribe Recording' "$STATE/launch-smoke.json"
+/usr/bin/grep -q 'Meeting Library' "$STATE/launch-smoke.json"
+/usr/bin/grep -q 'Settings' "$STATE/launch-smoke.json"
 /usr/bin/grep -q 'Open Recordi Folder' "$STATE/launch-smoke.json"
 /usr/bin/grep -q 'Open Latest Transcript' "$STATE/launch-smoke.json"
 [[ "$(/usr/bin/plutil -extract windowCreated raw "$STATE/diagnostics-smoke.json")" == true ]]
