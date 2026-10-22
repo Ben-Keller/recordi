@@ -29,7 +29,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIconFile</key><string>Recordi</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.4.0</string>
-<key>CFBundleVersion</key><string>23</string>
+<key>CFBundleVersion</key><string>25</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSMicrophoneUsageDescription</key><string>Recordi records your microphone locally to transcribe meetings and cancel speaker echo.</string>
 <key>NSAudioCaptureUsageDescription</key><string>Recordi records computer audio locally for meeting transcripts and speaker echo cancellation.</string>

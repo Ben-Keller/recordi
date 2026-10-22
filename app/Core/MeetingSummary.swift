@@ -176,14 +176,11 @@ public struct MeetingSummaryClient {
               result.decisions.count <= 8, result.actions.count <= 8 else {
             throw RecordiError("OpenAI returned summary fields outside the supported limits. Try again.")
         }
-        func checked(_ insights: [LibraryInsight]) throws -> [LibraryInsight] {
-            try insights.map { insight in
+        func checked(_ insights: [LibraryInsight]) -> [LibraryInsight] {
+            insights.compactMap { insight in
                 let description = clean(insight.text)
-                let quote = clean(insight.evidence)
                 guard !description.isEmpty, description.count <= 500,
-                      quote.count >= 12, quote.count <= 1000, transcript.contains(quote) else {
-                    throw RecordiError("A summary passage could not be matched to this transcript. Try generating the summary again.")
-                }
+                      let quote = Self.matchedEvidence(insight.evidence, in: transcript, minimum: 12) else { return nil }
                 return LibraryInsight(text: description, evidence: quote)
             }
         }
@@ -196,27 +193,55 @@ public struct MeetingSummaryClient {
         let projectID = result.projectID.flatMap { id in projects.contains(where: { $0.id == id }) ? id : nil }
         let attendees = result.attendees.filter { participant in
             let name = clean(participant.name)
-            let quote = clean(participant.evidence)
             let pattern = "(?<![\\p{L}\\p{N}_])" + NSRegularExpression.escapedPattern(for: name) + "(?![\\p{L}\\p{N}_])"
-            return !name.isEmpty && name.count <= 120 && quote.count >= 3 && quote.count <= 1000
-                && transcript.contains(quote) && quote.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+            guard !name.isEmpty, name.count <= 120,
+                  let quote = Self.matchedEvidence(participant.evidence, in: transcript, minimum: 3) else { return false }
+            return quote.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
         }.map { clean($0.name) }
         var suggestion = result.suggestedProject
-        if let candidate = suggestion {
-            guard !clean(candidate.name).isEmpty, candidate.name.count <= 80, candidate.description.count <= 500,
-                  candidate.evidence.count >= 12, candidate.evidence.count <= 1000, transcript.contains(candidate.evidence) else {
-                throw RecordiError("The suggested project could not be matched to this transcript. Try generating the summary again.")
+        if var candidate = suggestion {
+            if projectID == nil, !clean(candidate.name).isEmpty, candidate.name.count <= 80, candidate.description.count <= 500,
+               let quote = Self.matchedEvidence(candidate.evidence, in: transcript, minimum: 12) {
+                candidate.evidence = quote
+                suggestion = candidate
+            } else {
+                suggestion = nil
             }
-            if projectID != nil { suggestion = nil }
         }
         func unique(_ values: [String]) -> [String] {
             var seen = Set<String>()
             return values.map(clean).filter { seen.insert($0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)).inserted }
         }
         return LibraryEnrichment(title: title, summary: summary, projectID: projectID,
-                                 mentionedPeople: people, decisions: try checked(result.decisions),
-                                 actions: try checked(result.actions), description: clean(result.description),
+                                 mentionedPeople: people, decisions: checked(result.decisions),
+                                 actions: checked(result.actions), description: clean(result.description),
                                  attendees: unique(attendees), tags: unique(result.tags), suggestedProject: suggestion)
+    }
+
+    /// Allow formatting differences only, then retain the original source passage for
+    /// evidence links. Unsupported suggestions must not discard the entire overview.
+    private static func matchedEvidence(_ value: String, in transcript: String, minimum: Int) -> String? {
+        let quote = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (minimum...1000).contains(quote.count) else { return nil }
+        if let range = transcript.range(of: quote) { return String(transcript[range]) }
+        var pattern = ""
+        var wasWhitespace = false
+        for character in quote {
+            if character.isWhitespace {
+                if !wasWhitespace { pattern += "\\s+" }
+                wasWhitespace = true
+            } else {
+                wasWhitespace = false
+                switch character {
+                case "'", "‘", "’": pattern += "['‘’]"
+                case "\"", "“", "”": pattern += "[\"“”]"
+                default: pattern += NSRegularExpression.escapedPattern(for: String(character))
+                }
+            }
+        }
+        guard let range = transcript.range(of: pattern, options: .regularExpression) else { return nil }
+        let original = String(transcript[range])
+        return (minimum...1000).contains(original.count) ? original : nil
     }
 
     private struct SummaryOutput: Decodable {

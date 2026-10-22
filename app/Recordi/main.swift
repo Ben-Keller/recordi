@@ -8,7 +8,14 @@ let env = ProcessInfo.processInfo.environment
 let paths = Paths(home: env["RECORDI_HOME"].map { URL(fileURLWithPath: $0) } ?? fm.homeDirectoryForCurrentUser)
 let args = Array(CommandLine.arguments.dropFirst())
 let bridge = AudioHijackBridge(paths: paths, executable: paths.executable.path)
-if args.isEmpty {
+if args == ["--mcp-server"] {
+    MeetingMCPServer(paths: paths).run()
+} else if args == ["--connect-claude"] || args == ["--connect-codex"] {
+    do {
+        try AIConnections.connect(args[0] == "--connect-claude" ? .claude : .codex, paths: paths)
+        print("Recordi connection saved. Restart the assistant to load it.")
+    } catch { fputs("Recordi: \(error.localizedDescription)\n", stderr); exit(1) }
+} else if args.isEmpty {
     let app = NSApplication.shared
     let delegate = AppDelegate(paths: paths); app.delegate = delegate
     withExtendedLifetime(delegate) { app.run() }

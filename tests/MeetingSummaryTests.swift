@@ -83,13 +83,18 @@ extension CoreTests {
         unsupportedProject["suggestedProject"] = [
             "name": "Atlas", "description": "", "colorHex": "#33836A", "symbol": "leaf.fill", "evidence": "A completely invented project."
         ]
-        checkThrows(try MeetingSummaryClient.parseResponse(data: summaryEnvelope(unsupportedProject), statusCode: 200, transcript: participantTranscript))
+        let withoutProject = try MeetingSummaryClient.parseResponse(data: summaryEnvelope(unsupportedProject), statusCode: 200, transcript: participantTranscript)
+        checkNil(withoutProject.suggestedProject)
+        checkEqual(withoutProject.summary, organized.summary)
         var missingFields = summaryFixture
         missingFields.removeValue(forKey: "tags")
         checkThrows(try MeetingSummaryClient.parseResponse(data: summaryEnvelope(missingFields), statusCode: 200, transcript: transcript))
         var unsupported = summaryFixture
         unsupported["actions"] = [["text": "Maya agreed to finish tomorrow.", "evidence": "Maya agreed to finish tomorrow."]]
-        checkThrows(try MeetingSummaryClient.parseResponse(data: summaryEnvelope(unsupported), statusCode: 200, transcript: transcript))
+        let withoutAction = try MeetingSummaryClient.parseResponse(data: summaryEnvelope(unsupported), statusCode: 200, transcript: transcript)
+        checkEqual(withoutAction.actions, [])
+        checkEqual(withoutAction.decisions, result.decisions)
+        checkEqual(withoutAction.title, result.title)
         var unknownProject = summaryFixture
         unknownProject["projectID"] = "invented-project"
         checkNil(try MeetingSummaryClient.parseResponse(data: summaryEnvelope(unknownProject), statusCode: 200, transcript: transcript).projectID)
@@ -109,5 +114,39 @@ extension CoreTests {
                 checkFalse(error.localizedDescription.contains(transcript))
             }
         }
+    }
+
+    func testSummaryEvidenceFormattingAndSelectiveRecovery() throws {
+        let decision = "Let’s ship\n  the daily workflow first."
+        let action = "Maya will\tupdate the checklist."
+        let introduction = "Maya: I’m here\n to discuss “Atlas”."
+        let transcript = "😀 \(decision) \(action) \(introduction) Keep the price at $20 (not $30)."
+        var metadata = summaryFixture
+        metadata["decisions"] = [["text": "Ship the daily workflow.", "evidence": "Let's ship the daily workflow first."]]
+        metadata["attendees"] = [["name": "Maya", "evidence": "Maya: I'm here to discuss \"Atlas\"."]]
+        metadata["suggestedProject"] = ["name": "Atlas", "description": "Daily workflow launch.",
+            "colorHex": "#33836A", "symbol": "leaf.fill", "evidence": "Maya: I'm here to discuss \"Atlas\"."]
+        let result = try MeetingSummaryClient.parseResponse(data: summaryEnvelope(metadata), statusCode: 200, transcript: transcript)
+        checkEqual(result.decisions.first?.evidence, decision)
+        checkEqual(result.actions.first?.evidence, action)
+        checkEqual(result.attendees, ["Maya"])
+        checkEqual(result.suggestedProject?.evidence, introduction)
+        checkTrue(result.decisions.allSatisfy { transcript.contains($0.evidence) })
+
+        // Preserve literal punctuation and words: no fuzzy edits, joined excerpts,
+        // invented prices, or regex interpretation can manufacture evidence.
+        metadata["actions"] = [
+            ["text": "Keep the price.", "evidence": "Keep the price at $20 (not $30)."],
+            ["text": "Change the price.", "evidence": "Keep the price at $30 (not $20)."],
+            ["text": "Do not launch.", "evidence": "Let’s not ship the daily workflow first."],
+            ["text": "Something else.", "evidence": "Maya will.*checklist."],
+            ["text": "Merged quote.", "evidence": "Let’s ship the daily workflow first. Maya: I’m here to discuss “Atlas”."]
+        ]
+        let partial = try MeetingSummaryClient.parseResponse(data: summaryEnvelope(metadata), statusCode: 200, transcript: transcript)
+        checkEqual(partial.actions.count, 1)
+        checkEqual(partial.actions.first?.evidence, "Keep the price at $20 (not $30).")
+        checkEqual(partial.title, result.title)
+        checkEqual(partial.decisions, result.decisions)
+        checkEqual(partial.suggestedProject, result.suggestedProject)
     }
 }

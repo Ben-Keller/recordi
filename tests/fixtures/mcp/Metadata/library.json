@@ -1,0 +1,86 @@
+{
+  "exportedAt" : 0,
+  "fingerprint" : "748e0082913ca406592ae2dd9adcf5eaac26b3a40be73973202bc1ca3ee62665",
+  "library" : {
+    "meetings" : [
+      {
+        "actions" : [
+
+        ],
+        "attendees" : [
+          "Ben"
+        ],
+        "context" : "",
+        "createdAt" : 0,
+        "decisions" : [
+
+        ],
+        "description" : "",
+        "id" : "sample-0",
+        "isPinned" : false,
+        "manualFields" : [
+
+        ],
+        "mentionedPeople" : [
+
+        ],
+        "projectID" : "atlas",
+        "recordedAt" : 0,
+        "summaryAutomatic" : false,
+        "summaryState" : "none",
+        "tags" : [
+
+        ],
+        "title" : "Sample meeting 0",
+        "transcriptHash" : "5a79d334130bdf48479b8b34b08f6559c124d44c712325a9a4610eecf2c871ff",
+        "transcriptPath" : "Sample 0.txt",
+        "transcriptText" : ""
+      },
+      {
+        "actions" : [
+
+        ],
+        "attendees" : [
+          "Ben"
+        ],
+        "context" : "",
+        "createdAt" : 0,
+        "decisions" : [
+
+        ],
+        "description" : "",
+        "id" : "sample-1",
+        "isPinned" : false,
+        "manualFields" : [
+
+        ],
+        "mentionedPeople" : [
+
+        ],
+        "recordedAt" : 1,
+        "summaryAutomatic" : false,
+        "summaryState" : "none",
+        "tags" : [
+
+        ],
+        "title" : "Sample meeting 1",
+        "transcriptHash" : "e396aa8a4cd5e4499f28dc8313d7bd520bf90934a82bb075b157bacc7359d936",
+        "transcriptPath" : "Sample 1.txt",
+        "transcriptText" : ""
+      }
+    ],
+    "projects" : [
+      {
+        "colorHex" : "#487D69",
+        "id" : "atlas",
+        "name" : "Atlas",
+        "notes" : "Sample pilot",
+        "symbol" : "folder.fill"
+      }
+    ]
+  },
+  "logos" : [
+
+  ],
+  "version" : 1
+}

@@ -20,6 +20,10 @@ func checkThrows<T>(_ a: @autoclosure () throws -> T, file: StaticString = #file
 func unwrap<T>(_ a: T?) throws -> T { guard let a else { throw RecordiError("Expected value") }; return a }
 let suite = CoreTests()
 let tests: [(String, () throws -> Void)] = [
+    ("connector enumeration, Unicode chunks and coverage", suite.testConnectorEnumerationSearchAndCoverage),
+    ("connector rejects changed, missing and unsafe sources", suite.testConnectorChangedMissingAndUnsafeSources),
+    ("connector protocol and read-only empty home", suite.testConnectorProtocolAndEmptyHome),
+    ("AI connection setup preserves other settings", suite.testAIConnectionSettingsPreserveOtherClients),
     ("transcript metadata exports portable organization only", suite.testTranscriptMetadataExportsPortableOrganizationOnly),
     ("transcript metadata no-op, edits, renames and removal", suite.testTranscriptMetadataNoOpEditsRenamesAndRemoval),
     ("transcript metadata failed export preserves previous copy", suite.testTranscriptMetadataFailedExportPreservesPreviousCopy),
@@ -54,6 +58,7 @@ let tests: [(String, () throws -> Void)] = [
     ("open library editor preserves fresh AI fields", suite.testLibraryOpenEditorPreservesNewAIResults),
     ("summary structured request and privacy boundaries", suite.testSummaryRequestIsStructuredAndPrivate),
     ("summary evidence validation and error handling", suite.testSummaryEvidenceAndFailureHandling),
+    ("summary evidence formatting and selective recovery", suite.testSummaryEvidenceFormattingAndSelectiveRecovery),
     ("manual audio import and transcription", suite.testManualImportPreservesOriginalAndAvoidsCollisions),
     ("continuous silence and quiet second-channel protection", suite.testSilenceGuardRequiresContinuousQuietInEveryChannel),
     ("recorded audio level, stereo and silent tail", suite.testRecordedAudioLevel),

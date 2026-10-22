@@ -831,10 +831,13 @@ struct LibraryAISettings: View {
             Picker("Settings section", selection: $model.settingsSection) {
                 Text("Meeting intelligence").tag("intelligence")
                 Text("Backups").tag("backups")
+                Text("AI connections").tag("connections")
             }.pickerStyle(.segmented).labelsHidden().libraryCursor().accessibilityIdentifier("settings-section")
             ScrollView {
                 if model.settingsSection == "backups" {
                     LibraryBackupSettings(controller: model.backups)
+                } else if model.settingsSection == "connections" {
+                    LibraryAIConnections(paths: model.paths)
                 } else { intelligence }
             }.frame(height: 440)
             HStack {
@@ -842,7 +845,7 @@ struct LibraryAISettings: View {
                     LibraryBackupRestoreButton(controller: model.backups)
                 }
                 Spacer()
-                if model.settingsSection == "backups" {
+                if model.settingsSection != "intelligence" {
                     Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).libraryCursor()
                 } else {
                     Button("Cancel") { dismiss() }.libraryCursor().keyboardShortcut(.cancelAction)

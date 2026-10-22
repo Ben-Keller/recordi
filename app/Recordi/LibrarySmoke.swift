@@ -120,6 +120,16 @@ extension AppDelegate {
                             try png.write(to: URL(fileURLWithPath: destination).deletingPathExtension().appendingPathExtension("settings.png"))
                         }
                     }
+                    model.settingsSection = "connections"
+                    try await Task.sleep(nanoseconds: 250_000_000)
+                    if let settingsView = window.attachedSheet?.contentView,
+                       let bitmap = settingsView.bitmapImageRepForCachingDisplay(in: settingsView.bounds) {
+                        settingsView.cacheDisplay(in: settingsView.bounds, to: bitmap)
+                        if let png = bitmap.representation(using: .png, properties: [:]) {
+                            try png.write(to: URL(fileURLWithPath: destination).deletingPathExtension().appendingPathExtension("connections.png"))
+                        }
+                    }
+                    model.settingsSection = "intelligence"
                     model.settingsPresented = false
                     try await Task.sleep(nanoseconds: 250_000_000)
                 }

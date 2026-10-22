@@ -37,6 +37,8 @@ Recordi keeps known file associations when files are renamed. An old renamed tra
 
 ### Settings and automatic organization
 
+Open **Settings → AI connections**, connect Codex or Claude Desktop, then restart the assistant to ask questions across your meetings. The local connector offers read-only transcript and metadata access, source references and retrieval coverage. No additional API key or runtime is needed. Retrieved text becomes part of the assistant conversation. See [setup, examples and troubleshooting](docs/ai-connections.md).
+
 Open **Settings…** from Recordi's menu, use the library's **Settings** button, or press **Command–,** while the library is active. Add your own OpenAI API key; it is saved for this macOS user in Keychain, not in the project or preferences file. The default model is `gpt-4.1-mini`; the Model setting can be changed to another compatible model available to your API account. API usage is billed separately from a ChatGPT subscription.
 
 Automatic organization is enabled by default once a key is saved. Existing meetings without summaries and newly completed transcripts enter a queue and are processed one at a time. There is no daily meeting limit. You can turn automatic organization off in Settings and generate results manually from a meeting instead.
@@ -71,7 +73,7 @@ If the full transcripts folder is already in `~/Documents/Recordi/transcripts` b
 
 ## Easy setup (Apple Silicon)
 
-1. Download **Recordi-Apple-Silicon.zip** from the [latest release](https://github.com/Ben-Keller/recordi/releases/latest), signed in to the GitHub account with access to this private repository.
+1. Download **Recordi-Apple-Silicon.zip** from the [latest release](https://github.com/Ben-Keller/recordi/releases/latest).
 2. Extract the whole ZIP and open **Start Here.html**.
 3. Double-click **Set Up Recordi.command**. A Terminal window displays progress; no commands need to be typed.
 4. Choose **Download** for the 1.6 GB model or **Use Existing File** to reuse `ggml-large-v3-turbo.bin` from another Mac. An installed model is reused automatically.
@@ -95,7 +97,7 @@ Building requires Apple Command Line Tools with Swift 5.9 or later and a macOS S
    ```
 
 3. Install [Homebrew](https://brew.sh/) and follow its instructions to add `brew` to your shell's PATH.
-4. Clone this private repository using a GitHub account that has access. With the GitHub CLI installed and authenticated (`brew install gh`, then `gh auth login`):
+4. Clone the repository. With the GitHub CLI installed (`brew install gh`):
 
    ```bash
    mkdir -p ~/Documents
@@ -187,7 +189,7 @@ Recordings, transcripts, logs, model files, generated commands, signing material
 
 For the packaged app:
 
-1. Finish any recording or transcription, then choose **Download Updates…** from Recordi’s menu (or open the [latest release](https://github.com/Ben-Keller/recordi/releases/latest)). Sign in to the GitHub account with access to this private repository.
+1. Finish any recording or transcription, then choose **Download Updates…** from Recordi’s menu (or open the [latest release](https://github.com/Ben-Keller/recordi/releases/latest)).
 2. Download **Recordi-Apple-Silicon.zip** and extract the whole ZIP.
 3. Double-click **Update Recordi.command**. Keep the window open until **Update verified** appears; Recordi reopens automatically. **Set Up Recordi.command** also detects updates.
 
@@ -229,7 +231,7 @@ With CMake, Apple Command Line Tools, and the existing local signing identity on
 ./scripts/package.sh
 ```
 
-This builds pinned whisper.cpp v1.9.4 from checksum-verified official source, statically links its libraries with embedded Metal shaders, signs the helper and app, and creates `.build/download/Recordi-Apple-Silicon.zip` plus `SHA256SUMS.txt`. SpeexDSP 1.2.1 echo cancellation is compiled from the vendored source; the app bundles its BSD license and the Whisper dependency notices. No recordings, transcripts, signing keys, or model are packaged. The archive is a private GitHub release asset, not a Git source file.
+This builds pinned whisper.cpp v1.9.4 from checksum-verified official source, statically links its libraries with embedded Metal shaders, signs the helper and app, and creates `.build/download/Recordi-Apple-Silicon.zip` plus `SHA256SUMS.txt`. SpeexDSP 1.2.1 echo cancellation is compiled from the vendored source; the app bundles its BSD license and the Whisper dependency notices. No recordings, transcripts, signing keys, or model are packaged. The archive is uploaded as a GitHub release asset, not a Git source file.
 
 Before publishing, update the version/build in `scripts/build.sh`, commit and push the intended changes, then run:
 

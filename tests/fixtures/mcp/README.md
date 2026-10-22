@@ -1,0 +1,1 @@
+Synthetic meeting text and portable metadata for MCP integration tests. These are invented examples, not user recordings. The metadata uses Recordi’s canonical JSON fingerprint. Run `python3 scripts/test-mcp.py .build/Recordi.app/Contents/MacOS/Recordi` from the repository root.
