@@ -23,6 +23,17 @@ if args == ["--mcp-server"] {
     do {
         try paths.create()
         switch args[0] {
+        case "--credential-smoke":
+            guard args.count == 3 else { throw RecordiError("Usage: --credential-smoke save|read TEST_UUID") }
+            try LibraryKeychain.smoke(action: args[1], id: args[2])
+            print("PASS disposable credential fixture")
+        case "--authorize-saved-key":
+            try LibraryKeychain.authorizeSavedKey()
+            print("Saved key authorized. Its value was not displayed.")
+        case "--compare-audio":
+            guard args.count == 3 else { throw RecordiError("Usage: --compare-audio /path/sources.wav /path/NEW_COMPARISON_FOLDER") }
+            let page = try AudioComparison.render(source: URL(fileURLWithPath: args[1]), folder: URL(fileURLWithPath: args[2]))
+            print(page.path)
         case "--enqueue":
             guard args.count == 2 else { throw RecordiError("Usage: --enqueue /absolute/recording.mp3") }
             _ = try JobStore(paths).enqueue(URL(fileURLWithPath: args[1]))

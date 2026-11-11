@@ -72,6 +72,12 @@ public final class Worker {
             for var job in try store.jobs() where job.status == "processing" {
                 job.status = store.successful(job.source) ? "complete" : "pending"; try store.save(job)
             }
+            // A crash after writing completion can bypass the staging defer. Only
+            // remove disposable WAV/transcript work folders for finished jobs while
+            // this process exclusively owns the worker and queue locks.
+            for job in try store.jobs() where ["complete", "failed"].contains(job.status) && job.source.id.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil {
+                try? fm.removeItem(at: paths.queue.appendingPathComponent(job.source.id + ".work"))
+            }
             selected = try store.jobs().first { $0.status == "pending" }
             if var job = selected { job.status = "processing"; job.attempts += 1; job.error = nil; try store.save(job); selected = job }
         }
@@ -104,7 +110,12 @@ public final class Worker {
             var input = job.source.path
             let format = URL(fileURLWithPath: input).pathExtension.lowercased()
             let needsConversion = (format == "flac" && !config.directFLAC) || (format == "mp3" && !help.contains("mp3"))
-            if needsConversion {
+            if format == "m4a" {
+                let wav = staging.appendingPathComponent("input.wav")
+                note("Decoding AAC locally to temporary PCM for transcription")
+                try AudioEncoding.transcriptionWAV(source: URL(fileURLWithPath: input), destination: wav, isCancelled: { self.runner.isCancelled })
+                input = wav.path
+            } else if needsConversion {
                 guard let ffmpeg = config.ffmpeg else { throw RecordiError("Audio conversion requires ffmpeg. Rerun install.sh.") }
                 let wav = staging.appendingPathComponent("input.wav").path
                 note("Converting audio to temporary WAV")
@@ -153,7 +164,7 @@ public final class RecoveryScanner {
         guard confirmedIdle else { observed.removeAll(); return }
         let store = JobStore(paths)
         let known = Set(try store.jobs().filter { $0.status != "complete" }.map { $0.source.id })
-        for url in try fm.contentsOfDirectory(at: paths.audio, includingPropertiesForKeys: nil) where ["flac", "wav", "mp3"].contains(url.pathExtension.lowercased()) {
+        for url in try fm.contentsOfDirectory(at: paths.audio, includingPropertiesForKeys: nil) where ["flac", "wav", "mp3", "m4a"].contains(url.pathExtension.lowercased()) {
             guard let source = try? Source(url, paths: paths), !known.contains(source.id), !store.successful(source) else { continue }
             if let previous = observed[source.path], previous.0 == source, now.timeIntervalSince(previous.1) >= 15,
                now.timeIntervalSince1970 - source.modified >= 15 {

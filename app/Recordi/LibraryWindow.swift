@@ -830,11 +830,14 @@ struct LibraryAISettings: View {
             }
             Picker("Settings section", selection: $model.settingsSection) {
                 Text("Meeting intelligence").tag("intelligence")
+                Text("Audio").tag("audio")
                 Text("Backups").tag("backups")
                 Text("AI connections").tag("connections")
             }.pickerStyle(.segmented).labelsHidden().libraryCursor().accessibilityIdentifier("settings-section")
             ScrollView {
-                if model.settingsSection == "backups" {
+                if model.settingsSection == "audio" {
+                    LibraryAudioSettings(paths: model.paths)
+                } else if model.settingsSection == "backups" {
                     LibraryBackupSettings(controller: model.backups)
                 } else if model.settingsSection == "connections" {
                     LibraryAIConnections(paths: model.paths)
@@ -850,8 +853,8 @@ struct LibraryAISettings: View {
                 } else {
                     Button("Cancel") { dismiss() }.libraryCursor().keyboardShortcut(.cancelAction)
                     Button("Save Settings") {
-                        if model.saveSettings(key: key, automatic: automatic, model: modelName) { key = ""; dismiss() }
-                    }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).libraryCursor().disabled(model.loading)
+                        Task { if await model.saveSettings(key: key, automatic: automatic, model: modelName) { key = ""; dismiss() } }
+                    }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).libraryCursor().disabled(model.loading || model.keyOperationBusy)
                 }
             }
         }.padding(26).frame(width: 510).background(Color.libraryCanvas).tint(Color.libraryAccent)
@@ -876,8 +879,15 @@ struct LibraryAISettings: View {
                     HStack {
                         Link("Get an API key", destination: URL(string: "https://platform.openai.com/api-keys")!).libraryCursor()
                         Spacer()
-                        if model.preferences.hasAPIKey { Button("Remove Key") { model.removeKey(); automatic = false }.libraryCursor() }
+                        if model.preferences.hasAPIKey { Button("Remove Key") { Task { await model.removeKey(); automatic = false } }.disabled(model.keyOperationBusy).libraryCursor() }
                     }.font(.caption)
+                    if model.preferences.hasAPIKey {
+                        Button(model.keyOperationBusy ? "Authorizing…" : "Authorize Saved Key") {
+                            Task { await model.authorizeSavedKey() }
+                        }.libraryCursor().disabled(model.keyOperationBusy)
+                        Text("Use this once if macOS asks repeatedly. Your saved key stays in Keychain; future summaries use it automatically.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Divider()
                 Toggle("Automatically organize transcripts", isOn: $automatic)

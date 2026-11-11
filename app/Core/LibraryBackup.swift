@@ -84,7 +84,7 @@ public enum LibraryBackup {
         var files: [BackupFile] = []
         var observed: [(URL, Stamp)] = []
 
-        for (folder, prefix, extensions) in [(paths.audio, "recordings", Set(["mp3", "wav", "flac"])),
+        for (folder, prefix, extensions) in [(paths.audio, "recordings", Set(["mp3", "wav", "flac", "m4a"])),
                                               (paths.transcripts, "transcripts", Set(["txt"]))] {
             try assertDirectory(folder)
             for source in try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
@@ -291,6 +291,6 @@ public enum LibraryBackup {
     private static func isFilename(_ name: String) -> Bool { !name.isEmpty && name != "." && name != ".." && !name.hasPrefix(".") && !name.contains("/") }
     private static func validBlobPath(_ path: String, hash: String) -> Bool {
         hash.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil &&
-        path.range(of: "^objects/" + hash + "\\.(mp3|wav|flac|txt)$", options: .regularExpression) != nil
+        path.range(of: "^objects/" + hash + "\\.(mp3|wav|flac|m4a|txt)$", options: .regularExpression) != nil
     }
 }

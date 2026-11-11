@@ -31,3 +31,9 @@
 
 # Downloadable release archives
 /dist/
+
+# Private, temporary listening experiments
+/Audio Quality Tests/
+
+# Personal documents and generated work unrelated to the public app
+/outputs/

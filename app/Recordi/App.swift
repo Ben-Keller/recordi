@@ -26,6 +26,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     var healthSessionStart: Date?
     var sleepActivity: NSObjectProtocol?
     var healthNoticeDates: [String: Date] = [:]
+    let recordingEventQueue = DispatchQueue(label: "Recordi.recording-events", qos: .utility)
+    var pendingAutomaticStop: String?
+    var automaticStopMessage: String?
+    var stopAlertPanel: NSPanel?
     var requestedSilenceStop = false
     var levelBusy = false
     var audioLevel: (db: Double, written: Date)?
@@ -35,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     var silenceCheckBusy = false
     var silenceSuppressedUntil = Date.distantPast
     var autoStopSilence = UserDefaults.standard.object(forKey: "AutoStopSilence") as? Bool ?? true
+    var checkingUpdates = false
     var importing = false
     var scanBusy = false
     let scanner = RecoveryScanner()
@@ -49,6 +54,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     var libraryModel: LibraryModel?
     var libraryWindow: MeetingLibraryWindowController?
     var quitting = false
+    var recoveringNative = true
+    var audioComparisonFolder: URL?
+    var canStartAudioQualityTest: Bool {
+        useNative && !quitting && !recoveringNative && !capture.busy && capture.running == false && !deletingRecording
+    }
     init(paths: Paths) {
         self.paths = paths; store = JobStore(paths)
         bridge = AudioHijackBridge(paths: paths, executable: paths.executable.path)
@@ -59,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         catch { NSApp.terminate(nil); return }
         let launched = Date()
         DispatchQueue.global(qos: .utility).async {
+            defer { DispatchQueue.main.async { self.recoveringNative = false; self.render() } }
             do {
                 let count = try NativeRecovery.recover(self.paths, before: launched)
                 if count > 0 { DispatchQueue.main.async { self.healthNotice("Recovered \(count) interrupted native recording(s). Transcription is queued.") } }
@@ -69,16 +80,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         libraryModel = LibraryModel(paths: paths)
         libraryModel?.canScan = { [weak self] in
             guard let self else { return false }
-            return !self.native.running && !self.capture.busy && self.capture.running == false
+            return !self.native.running && !self.recoveringNative && !self.capture.busy && self.capture.running == false
         }
         libraryModel?.canDeleteRecording = { [weak self] in
             guard let self else { return false }
-            return !self.quitting && !self.native.running && !self.capture.busy && self.capture.running == false
+            return !self.quitting && !self.native.running && !self.recoveringNative && !self.capture.busy && self.capture.running == false
                 && !self.importing && !self.scanBusy && !self.deletingRecording
         }
         libraryModel?.backups.canRestore = { [weak self] in
             guard let self else { return false }
-            return !self.quitting && !self.native.running && !self.capture.busy && self.capture.running == false
+            return !self.quitting && !self.native.running && !self.recoveringNative && !self.capture.busy && self.capture.running == false
                 && !self.importing && !self.scanBusy && self.worker == nil && !self.deletingRecording
                 && self.libraryModel?.refreshing == false && self.libraryModel?.summaryBusy == false
                 && !self.jobs.contains(where: { ["pending", "processing"].contains($0.status) })
@@ -101,8 +112,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         native.onFailure = { [weak self] message in
             guard let self else { return }
-            self.runtimeError = message; self.healthNotice(message)
-            if ProcessInfo.processInfo.environment["RECORDI_NATIVE_SMOKE"] != "1", self.native.running && !self.capture.busy { self.query("stop") }
+            self.runtimeError = message
+            if ProcessInfo.processInfo.environment["RECORDI_NATIVE_SMOKE"] != "1", self.native.running { self.automaticStop(message) }
+            self.healthNotice(message)
+        }
+        native.onInterruption = { [weak self] message in
+            guard let self else { return }
+            self.silenceSuppressedUntil = Date().addingTimeInterval(300)
+            self.recordingEvent("AUDIO GAP", message)
+            if self.native.running { self.healthNotice(message) }
+        }
+        if let saved = try? readJSON([String: String].self, paths.state.appendingPathComponent("recording-alert.json")) {
+            automaticStopMessage = saved["reason"]; revealRecordingAlert()
+        }
+        if fm.fileExists(atPath: paths.state.appendingPathComponent("active-recording.json").path) {
+            showRecordingAlert("Recordi closed unexpectedly during the previous recording. Any recoverable audio is being restored.")
+            try? fm.removeItem(at: paths.state.appendingPathComponent("active-recording.json"))
         }
         notified = (try? readJSON([String: String].self, paths.state.appendingPathComponent("notified.json"))) ?? [:]
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(woke), name: NSWorkspace.didWakeNotification, object: nil)
@@ -134,20 +159,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 do {
                     try await native.start(paths: paths)
                     try await Task.sleep(nanoseconds: 3_000_000_000)
-                    try native.refreshDefaultDevices() // Exercise the same teardown/reopen path as a device switch.
+                    let beforeNoOp = native.testEvidence
+                    try await native.refreshDefaultDevices(force: false)
+                    try await native.refreshDefaultDevices(force: false)
+                    guard native.testEvidence["micStarts"] == beforeNoOp["micStarts"], native.testEvidence["tapStarts"] == beforeNoOp["tapStarts"] else { throw RecordiError("Duplicate route events reopened unchanged audio devices.") }
+                    try await native.refreshDefaultDevices() // Exercise the same teardown/reopen path as a device switch.
                     try await Task.sleep(nanoseconds: 8_000_000_000)
                     let snapshot = native.snapshot
                     guard snapshot.warning == nil, Date().timeIntervalSince(snapshot.written) < 2 else { throw RecordiError(snapshot.warning ?? "Live audio stopped arriving.") }
                     let file = try await native.stop()
-                    guard let file, let audio = try? AVAudioFile(forReading: file), audio.length >= 160000 else { throw RecordiError("Native test captured less than ten seconds of audio.") }
+                    guard let file, let audio = try? AVAudioFile(forReading: file), audio.length >= 480000 else { throw RecordiError("Native test captured less than ten seconds of audio.") }
+                    let cleaned = try await Task.detached { try NativeArchive.finish(file, paths: self.paths) }.value
+                    let cleanedAudio = try AVAudioFile(forReading: cleaned)
+                    guard cleanedAudio.processingFormat.sampleRate == 48000, cleanedAudio.processingFormat.channelCount == 1 else { throw RecordiError("Cleanup produced an invalid audio format.") }
                     var evidence = native.testEvidence
+                    evidence["unchangedRoutesIgnored"] = "passed"
+                    evidence["cleanup"] = "passed"; evidence["cleanedFile"] = cleaned.path
                     guard Int(evidence["microphoneBuffers"] ?? "0") ?? 0 > 0, Int(evidence["systemBuffers"] ?? "0") ?? 0 > 0 else { throw RecordiError("Live test did not receive both microphone and system-audio buffers.") }
                     evidence.merge(["success": "true", "file": file.path, "frames": String(audio.length), "warning": snapshot.warning ?? "none", "routeReopen": "passed"]) { _, new in new }
                     try await native.start(paths: paths)
                     try await Task.sleep(nanoseconds: 2_000_000_000)
                     let repeated = try await native.stop()
-                    guard let repeated, let repeatedAudio = try? AVAudioFile(forReading: repeated), repeatedAudio.length > 16000 else { throw RecordiError("Restart test captured no readable audio.") }
+                    guard let repeated, let repeatedAudio = try? AVAudioFile(forReading: repeated), repeatedAudio.length > 48000 else { throw RecordiError("Restart test captured no readable audio.") }
+                    _ = try await Task.detached { try NativeArchive.finish(repeated, paths: self.paths) }.value
+                    evidence["temporarySourcesRemoved"] = String(!fm.fileExists(atPath: file.path) && !fm.fileExists(atPath: repeated.path))
                     evidence["stopStart"] = "passed"
+                    let jobsBefore = try store.jobs().count
+                    let comparison = try AudioComparison.createFolder(paths: paths)
+                    audioComparisonFolder = comparison
+                    try await native.start(paths: paths, comparisonFolder: comparison)
+                    try await Task.sleep(nanoseconds: 2_000_000_000)
+                    guard let testSource = try await native.stop() else { throw RecordiError("Audio test captured nothing.") }
+                    try await finishNative(testSource)
+                    acceptNative()
+                    guard audioComparisonFolder == nil, try store.jobs().count == jobsBefore,
+                          fm.fileExists(atPath: comparison.appendingPathComponent("sources.wav").path),
+                          fm.fileExists(atPath: comparison.appendingPathComponent("Comparison/Listen.html").path) else {
+                        throw RecordiError("Audio comparison did not remain isolated from meetings.")
+                    }
+                    evidence["comparisonIsolated"] = "passed"
                     try atomic(evidence, to: paths.state.appendingPathComponent("native-smoke.json"))
                 } catch {
                     _ = try? await native.stop()
@@ -164,12 +214,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 self.diagnostics()
                 try? atomic(["windowCreated": self.panel != nil, "textMatches": self.diagnosticsText?.stringValue == self.diagnosticSummary()], to: self.paths.state.appendingPathComponent("diagnostics-smoke.json"))
                 self.closePanel()
+                // Exercise the real persistent alert while a status request is busy.
+                self.capture.accept(SessionReply(id: "smoke", running: true, runTime: 60))
+                _ = self.capture.begin("status")
+                self.automaticStop("Simulated storage interruption")
+                self.render()
+                self.recordingEventQueue.sync {} // Test only: wait for persisted alert.
+                try? atomic([
+                    "panelVisible": self.stopAlertPanel?.isVisible == true,
+                    "pendingStopRetained": self.pendingAutomaticStop != nil,
+                    "menuAlert": self.menu.items.contains { $0.title == "Recording stopped — Show Alert" },
+                    "persisted": fm.fileExists(atPath: self.paths.state.appendingPathComponent("recording-alert.json").path)
+                ], to: self.paths.state.appendingPathComponent("automatic-stop-smoke.json"))
+                self.acknowledgeRecordingAlert(); self.pendingAutomaticStop = nil
+                self.capture.accept(SessionReply(id: "smoke", running: false))
                 // Regression: a scan due on the same tick as status must see the last confirmed idle state.
                 // Seed one stable observation of the isolated test fixture, then exercise the real pulse().
                 self.timer?.invalidate()
                 do { try self.scanner.scan(paths: self.paths, confirmedIdle: true, now: Date().addingTimeInterval(-20)) }
                 catch { self.runtimeError = error.localizedDescription }
                 self.capture.accept(SessionReply(id: "smoke", running: false, runTime: 0))
+                // Simulate slow post-recording cleanup without recording the microphone.
+                self.capture.accept(SessionReply(id: "smoke", running: true, runTime: 60))
+                self.elapsedBase = (60, Date().addingTimeInterval(-20))
+                self.lastConfirmedRunning = true
+                _ = self.capture.begin("stop")
+                self.showNativeFinishing()
+                self.tick = 4; self.pulse() // A status tick must not restart the timer.
+                try? atomic([
+                    "timerClosed": self.elapsedBase == nil && self.statusItem.button?.title == "" && self.statusItem.length == NSStatusItem.squareLength,
+                    "captureStopped": self.capture.running == false && !self.lastConfirmedRunning,
+                    "cleanupStillBusy": self.capture.busy && self.menu.items.contains { $0.title == "Cleaning up recording…" && !$0.isEnabled },
+                    "noRecordingLabel": !self.menu.items.contains { $0.title.hasPrefix("Recording: ") },
+                    "noStaleWarning": self.recordingWarning == nil
+                ], to: self.paths.state.appendingPathComponent("cleanup-timer-smoke.json"))
+                self.acceptNative()
                 self.tick = 14
                 self.pulse()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -189,6 +268,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     func pulse() {
         guard !quitting else { return }
         tick += 1
+        if pendingAutomaticStop != nil, !capture.busy, capture.running == true { query("stop") }
+        if tick % 5 == 0 { auditRecordingSetup() }
+        if audioComparisonFolder != nil, let started = native.started, Date().timeIntervalSince(started) >= AudioComparison.maximumSeconds, !capture.busy {
+            automaticStop("The audio quality test reached its three-minute limit.")
+        }
         if tick % 2 == 0 { refreshJobs(); startWorker() }
         if tick % 15 == 0 { recover(); auditRecordingSetup(); checkForSilence(); libraryModel?.refresh() }
         // Scan before starting a status request: query() marks capture busy synchronously.
@@ -224,13 +308,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     func auditRecordingSetup() {
         if useNative { setupWarning = nil }
         guard !checkBusy else { return }; checkBusy = true
+        let started = native.started
         DispatchQueue.global(qos: .utility).async {
             let setup = self.useNative ? nil : RecordingChecks.sessionWarning(self.paths)
-            var storage: String?
-            do { try RecordingChecks.checkStorage(self.paths) } catch { storage = error.localizedDescription }
+            var storage: String?, stop: String?
+            do {
+                let available = try RecordingStorage.available(at: self.paths.audio)
+                if let started {
+                    let seconds = Date().timeIntervalSince(started)
+                    storage = RecordingStorage.warning(available: available, seconds: seconds)
+                    if RecordingStorage.mustStop(available: available, seconds: seconds) {
+                        stop = "Disk space is critically low. Recording stopped to reserve room to save and clean up the audio. Free disk space before recording again."
+                    }
+                } else { try RecordingChecks.checkStorage(self.paths) }
+            } catch { storage = error.localizedDescription }
             DispatchQueue.main.async {
-                self.checkBusy = false; self.setupWarning = setup; self.storageWarning = storage
-                if self.capture.running == true, let warning = self.healthWarning { self.healthNotice(warning) }
+                self.checkBusy = false
+                guard self.native.started == started else { return } // Discard stale checks.
+                self.setupWarning = setup; self.storageWarning = storage
+                if let stop, self.native.running { self.automaticStop(stop) }
+                else if self.capture.running == true, let warning = self.healthWarning { self.healthNotice(warning) }
                 self.render()
             }
         }
@@ -259,7 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 guard let files = try? fm.contentsOfDirectory(at: self.paths.audio,
                     includingPropertiesForKeys: [.creationDateKey, .contentModificationDateKey]) else { return nil }
                 let candidates = files.compactMap { url -> (URL, Date)? in
-                    guard ["mp3", "flac", "wav"].contains(url.pathExtension.lowercased()),
+                    guard ["mp3", "flac", "wav", "m4a"].contains(url.pathExtension.lowercased()),
                           let attrs = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey]),
                           let created = attrs.creationDate, let modified = attrs.contentModificationDate,
                           created >= started.addingTimeInterval(-5), Date().timeIntervalSince(modified) < 8 else { return nil }
@@ -285,7 +382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             let snapshot = native.snapshot
             if autoStopSilence, native.running, !capture.busy, healthWarning == nil,
                snapshot.quiet >= 300, Date().timeIntervalSince(snapshot.written) < 3, Date() >= silenceSuppressedUntil {
-                requestedSilenceStop = true; query("stop")
+                requestedSilenceStop = true; automaticStop("Five minutes of silence were detected. Your saved audio will be transcribed.")
             }
             return
         }
@@ -299,7 +396,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             let result: URL? = {
                 guard let files = try? fm.contentsOfDirectory(at: self.paths.audio, includingPropertiesForKeys: [.creationDateKey, .contentModificationDateKey]) else { return nil }
                 let candidates = files.filter { url in
-                    guard ["mp3", "flac", "wav"].contains(url.pathExtension.lowercased()),
+                    guard ["mp3", "flac", "wav", "m4a"].contains(url.pathExtension.lowercased()),
                           let attrs = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey]),
                           let created = attrs.creationDate, let modified = attrs.contentModificationDate else { return false }
                     return abs(created.timeIntervalSince(started)) < 5 && Date().timeIntervalSince(modified) < 15
@@ -318,14 +415,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                       Date() >= self.silenceSuppressedUntil else { return }
                 guard self.healthWarning == nil else { return }
                 self.requestedSilenceStop = true
-                self.query("stop")
+                self.automaticStop("Five minutes of silence were detected. Your saved audio will be transcribed.")
             }
         }
     }
     func query(_ action: String) {
         guard action != "start" || !deletingRecording else { return }
         if useNative { queryNative(action); return }
-        guard !quitting, capture.begin(action) else { return }
+        guard !quitting, !recoveringNative || action == "status", capture.begin(action) else { return }
         render()
         DispatchQueue.global(qos: .utility).async {
             let result = Result { () -> SessionReply in
@@ -365,7 +462,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                     } else {
                         if let activity = self.sleepActivity { ProcessInfo.processInfo.endActivity(activity); self.sleepActivity = nil }
                         self.recordingHealth.reset(); self.recordingWarning = nil; self.audioLevel = nil; self.healthSessionStart = nil
-                        if wasRunning && action == "status" { self.healthNotice("Recording has stopped outside Recordi. Check Audio Hijack if this was unexpected.") }
+                        if wasRunning && action == "status" { self.showRecordingAlert("Recording stopped outside Recordi. Check Audio Hijack before restarting.") }
                         if action == "stop" && self.requestedSilenceStop { self.healthNotice("Recording stopped after five minutes of silence. Your saved audio will be transcribed.") }
                     }
                     if action == "stop" { self.requestedSilenceStop = false }
@@ -386,25 +483,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         auditRecordingSetup(); query("status")
     }
     func queryNative(_ action: String) {
-        guard !quitting, capture.begin(action) else { return }
-        if action == "status" { acceptNative(); return }
+        guard !quitting, !recoveringNative || action == "status", capture.begin(action) else { return }
+        if action == "status" {
+            if lastConfirmedRunning && !native.running && pendingAutomaticStop == nil { showRecordingAlert("The audio recorder stopped unexpectedly. Check Diagnostics before restarting.") }
+            acceptNative(); return
+        }
         render()
         Task { @MainActor in
             do {
                 if action == "start" {
-                    try await native.start(paths: paths)
+                    pendingAutomaticStop = nil
+                    try await native.start(paths: paths, comparisonFolder: audioComparisonFolder)
+                    recordingEvent("START", "Native recording started")
+                    try? atomic(["started": ISO8601DateFormatter().string(from: Date())], to: paths.state.appendingPathComponent("active-recording.json"))
                     silenceSuppressedUntil = Date().addingTimeInterval(300)
                     runtimeError = nil
                     if let warning = native.snapshot.warning {
+                        showRecordingAlert(warning)
+                        showNativeFinishing()
                         if let file = try await native.stop() { try await finishNative(file) }
                         throw RecordiError(warning)
                     }
-                } else if let file = try await native.stop() {
-                    try await finishNative(file)
-                    if requestedSilenceStop { healthNotice("Recording stopped after five minutes of silence. Your saved audio will be transcribed.") }
+                } else {
+                    recordingEvent("STOP REQUEST", pendingAutomaticStop ?? "User requested stop")
+                    showNativeFinishing()
+                    if let file = try await native.stop() {
+                        recordingEvent("CAPTURE CLOSED", "\(file.deletingLastPathComponent().lastPathComponent) \(native.testEvidence)")
+                        try await finishNative(file)
+                    }
+                }
+                if !native.running {
+                    audioComparisonFolder = nil; pendingAutomaticStop = nil
+                    try? fm.removeItem(at: paths.state.appendingPathComponent("active-recording.json"))
                 }
                 requestedSilenceStop = false; acceptNative(); refreshJobs(); startWorker()
             } catch {
+                if !native.running {
+                    audioComparisonFolder = nil; pendingAutomaticStop = nil
+                    try? fm.removeItem(at: paths.state.appendingPathComponent("active-recording.json"))
+                }
+                recordingEvent("RECORDING ERROR", error.localizedDescription)
                 requestedSilenceStop = false; runtimeError = error.localizedDescription
                 healthNotice(error.localizedDescription); acceptNative(); diagnostics()
             }
@@ -422,23 +540,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         render()
     }
+    func showNativeFinishing() {
+        capture.beginFinishing()
+        elapsedBase = nil; lastConfirmedRunning = false
+        audioLevel = nil; recordingWarning = nil
+        render()
+    }
     func finishNative(_ file: URL) async throws {
+        // Stop the timer before yielding to cleanup. Keep busy until finalization
+        // succeeds or fails, so starting another recording or updating remains blocked.
+        showNativeFinishing()
+        if let folder = audioComparisonFolder {
+            defer { audioComparisonFolder = nil }
+            let evidence = native.testEvidence
+            let page = try await Task.detached(priority: .utility) {
+                try AudioComparison.render(source: file, folder: folder.appendingPathComponent("Comparison"), evidence: evidence)
+            }.value
+            if !quitting && ProcessInfo.processInfo.environment["RECORDI_NATIVE_SMOKE"] != "1" { NSWorkspace.shared.open(page) }
+            return
+        }
         let paths = self.paths
         try await Task.detached(priority: .utility) {
-            var output = file
-            let config = try? Configuration.load(paths)
-            let ffmpeg = config?.ffmpeg ?? ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].first { fm.isExecutableFile(atPath: $0) }
-            if let ffmpeg {
-                let mp3 = file.deletingPathExtension().appendingPathExtension("mp3")
-                let staging = paths.audio.appendingPathComponent("In Progress").appendingPathComponent(mp3.lastPathComponent)
-                let log = paths.logs.appendingPathComponent("Native encoding.log")
-                if (try? ProcessRunner().run(ffmpeg, ["-nostdin", "-v", "error", "-i", file.path, "-c:a", "libmp3lame", "-b:a", "128k", staging.path], log: log)) == 0,
-                   let decoded = try? AVAudioFile(forReading: staging), decoded.length > 0 {
-                    try fm.moveItem(at: staging, to: mp3); output = mp3
-                    try? fm.removeItem(at: file)
-                } else { try? fm.removeItem(at: staging) }
-            }
-            try JobStore(paths).enqueue(output)
+            let lock = try FileLock(paths.state.appendingPathComponent("cleanup.lock"), wait: true)
+            defer { withExtendedLifetime(lock) {} }
+            try NativeArchive.finish(file, paths: paths)
         }.value
     }
     func refreshJobs() {
@@ -515,7 +640,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     func menuWillOpen(_ menu: NSMenu) { render(); query("status") }
     func render() {
         guard statusItem != nil else { return }
-        let status = AppRecordingStatus(reply: SessionReply(id: "app", running: capture.busy ? true : (useNative ? native.running : capture.running),
+        let status = AppRecordingStatus(reply: SessionReply(id: "app", running: (capture.busy || recoveringNative) ? true : (useNative ? native.running : capture.running),
             runTime: native.started.map { Date().timeIntervalSince($0) }), pid: ProcessInfo.processInfo.processIdentifier, backend: useNative ? "native" : "audio-hijack")
         try? atomic(status, to: paths.state.appendingPathComponent("capture-status.json"))
         let recording = capture.running == true
@@ -523,8 +648,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let button = statusItem.button!
         button.imagePosition = recording ? .imageLeading : .imageOnly
         button.imageScaling = .scaleProportionallyDown
-        button.image = IconArt.menu(recording: recording, needsAttention: capture.error != nil || healthWarning != nil, level: currentLevel)
-        button.contentTintColor = healthWarning != nil || capture.error != nil ? .systemOrange : (recording ? .systemRed : nil)
+        button.image = IconArt.menu(recording: recording, needsAttention: capture.error != nil || healthWarning != nil || automaticStopMessage != nil, level: currentLevel)
+        button.contentTintColor = healthWarning != nil || capture.error != nil || automaticStopMessage != nil ? .systemOrange : (recording ? .systemRed : nil)
         button.title = recording ? " " + elapsed : ""
         button.toolTip = recording ? "Recordi — recording • " + levelDescription : "Recordi"
         var desired: [NSMenuItem] = []
@@ -532,13 +657,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             let item = NSMenuItem(title: title, action: selector, keyEquivalent: ""); item.target = self; item.isEnabled = enabled; desired.append(item); return item
         }
         menu.autoenablesItems = false
-        let title = capture.busy ? (capture.running == nil ? "Checking recorder…" : "Updating…") : (recording ? "Stop Recording" : "Start Recording")
-        _ = item(title, #selector(toggleRecording), enabled: !capture.busy && capture.running != nil && !deletingRecording)
+        let title = recoveringNative ? "Recovering recordings…" : capture.busy ? (capture.running == nil ? "Checking recorder…" : (useNative && !native.running ? "Cleaning up recording…" : "Updating…")) : (recording ? (audioComparisonFolder == nil ? "Stop Recording" : "Stop Audio Quality Test") : "Start Recording")
+        _ = item(title, #selector(toggleRecording), enabled: !recoveringNative && !capture.busy && capture.running != nil && !deletingRecording)
         _ = item(importing ? "Importing Recording…" : "Transcribe Recording…", #selector(transcribeRecording), enabled: !importing && !deletingRecording)
         if recording { _ = item("Recording: " + elapsed, nil, enabled: false) }
         _ = item(recording ? "Recorded audio: " + levelDescription : "Audio level: Not recording", nil, enabled: false)
         let count = jobs.filter { ["pending", "processing"].contains($0.status) }.count
         if count > 0 { _ = item("Transcribing: \(count) meeting\(count == 1 ? "" : "s")", nil, enabled: false) }
+        if automaticStopMessage != nil { _ = item("Recording stopped — Show Alert", #selector(revealRecordingAlert)) }
         if capture.error != nil { _ = item("Recording needs setup — Diagnostics", #selector(diagnostics)) }
         if healthWarning != nil { _ = item("Recording needs attention — Diagnostics", #selector(diagnostics)) }
         let failed = jobs.filter { $0.status == "failed" }.count
@@ -552,7 +678,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         silence.state = autoStopSilence ? .on : .off
         let backend = item("Native Recording with Echo Cancellation", #selector(toggleNative), enabled: !capture.busy && !recording)
         backend.state = useNative ? .on : .off
-        _ = item("Download Updates…", #selector(downloadUpdates))
+        _ = item(checkingUpdates ? "Checking for Updates…" : "Check for Updates…", #selector(downloadUpdates), enabled: !checkingUpdates)
+        _ = item("Audio Quality Test…", #selector(startAudioQualityTest), enabled: canStartAudioQualityTest)
         _ = item("Diagnostics", #selector(diagnostics))
         let login = item("Launch at Login", #selector(toggleLogin)); login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         desired.append(.separator()); _ = item("Quit", #selector(quit))
@@ -579,7 +706,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         picker.prompt = "Transcribe"
         picker.canChooseDirectories = false
         picker.allowsMultipleSelection = false
-        picker.allowedContentTypes = ["mp3", "flac", "wav"].compactMap { UTType(filenameExtension: $0) }
+        picker.allowedContentTypes = ["mp3", "flac", "wav", "m4a"].compactMap { UTType(filenameExtension: $0) }
         NSApp.activate(ignoringOtherApps: true)
         guard picker.runModal() == .OK, let url = picker.url, !deletingRecording else { return }
         importing = true; render()
@@ -607,9 +734,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 self.render()
             }
         }
-    }
-    @objc func downloadUpdates() {
-        NSWorkspace.shared.open(URL(string: "https://github.com/Ben-Keller/recordi/releases/latest")!)
     }
     @objc func openRecordi() { NSWorkspace.shared.open(paths.recordi) }
     @objc func openLibrary() {
@@ -712,13 +836,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if useNative && capture.busy { healthNotice("Please wait for the recording operation to finish, then quit again."); return .terminateCancel }
+        if recoveringNative || (useNative && capture.busy) { healthNotice("Please wait for the recording operation to finish, then quit again."); return .terminateCancel }
         quitting = true; timer?.invalidate(); libraryModel?.shutdown()
         Task { @MainActor in
             if native.running {
                 do { if let file = try await native.stop() { try await finishNative(file) } }
                 catch { healthNotice("Could not finalize recording: " + error.localizedDescription) }
             }
+            try? fm.removeItem(at: paths.state.appendingPathComponent("active-recording.json"))
             if let activity = sleepActivity { ProcessInfo.processInfo.endActivity(activity); sleepActivity = nil }
             if let worker, worker.isRunning { worker.terminate(); await Task.detached { worker.waitUntilExit() }.value }
             await libraryModel?.finishDiskWrites()

@@ -31,6 +31,19 @@ EXPECTED=1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69
 check_model() { [[ -f "$MODEL" ]] && [[ "$(/usr/bin/shasum -a 256 "$MODEL" | cut -d' ' -f1)" == "$EXPECTED" ]]; }
 [[ -x "$BUNDLE/Contents/Helpers/whisper-cli" ]] || { echo 'The setup folder is incomplete. Extract the whole ZIP and try again.' >&2; exit 1; }
 /usr/bin/codesign --verify --deep --strict "$BUNDLE"
+PACKAGE_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$BUNDLE/Contents/Info.plist")"
+PACKAGE_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$BUNDLE/Contents/Info.plist")"
+[[ "$PACKAGE_BUILD" =~ ^[0-9]+$ ]] || { echo 'The installer has an invalid build number.' >&2; exit 1; }
+if [[ -f "$APP/Contents/Info.plist" ]]; then
+  INSTALLED_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist" 2>/dev/null || true)"
+  if [[ "$INSTALLED_BUILD" =~ ^[0-9]+$ ]] && (( 10#$INSTALLED_BUILD > 10#$PACKAGE_BUILD )); then
+    echo "This installer contains build $PACKAGE_BUILD, but you already have newer build $INSTALLED_BUILD. Nothing was changed." >&2
+    echo 'Download the newest ZIP from https://github.com/Ben-Keller/recordi/releases/latest and use its Update Recordi.command.' >&2
+    exit 1
+  fi
+fi
+printf 'Installer version: %s (build %s)\n' "$PACKAGE_VERSION" "$PACKAGE_BUILD"
+[[ -x "$BUNDLE/Contents/Helpers/recordi-credentials" ]] || { echo 'The setup folder is missing its credential helper. Extract the whole ZIP again.' >&2; exit 1; }
 AH="${RECORDI_AUDIO_HIJACK:-}"
 if [[ -z "$AH" && "$UPDATING" == 1 ]]; then
   SAVED_AH="$(/usr/bin/plutil -extract audioHijack raw "$SUPPORT/config.json" 2>/dev/null || true)"
@@ -100,7 +113,7 @@ setup_step 'Verify sample transcription' "$ROOT/scripts/smoke-transcription.sh" 
 verify_setup_files "$SUPPORT"
 echo 'Setup verified. Start Recording and approve microphone and system-audio-only access.'
 if [[ "$UPDATING" == 1 ]]; then
-  echo 'Update verified. Your recordings and settings are preserved.'
+  echo "Update verified: Recordi $PACKAGE_VERSION (build $PACKAGE_BUILD). Your recordings and settings are preserved."
 else
   echo 'Recordi is installed. Follow the included setup guide for permissions and a short recording test.'
 fi

@@ -10,7 +10,7 @@ trap 'rm -rf "$TEST_HOME"' EXIT
 export RECORDI_HOME="$TEST_HOME"
 "$EXE" --configure "$WHISPER" "$AH" "$MODEL"
 EXPECTED_COUNT=0
-for FORMAT in mp3 flac wav; do
+for FORMAT in m4a mp3 flac wav; do
 EXPECTED_COUNT=$((EXPECTED_COUNT + 1))
 SOURCE="$TEST_HOME/Documents/Recordi/recordings/Sample $FORMAT ' İstanbul.$FORMAT"
 cp "$ROOT/tests/fixtures/jfk.$FORMAT" "$SOURCE"

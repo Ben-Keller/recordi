@@ -1,18 +1,26 @@
 # Recordi
 
-Version 0.4.0 · local recording, transcription and a searchable meeting library for macOS.
+Version 0.4.1 · local recording, transcription and a searchable meeting library for macOS.
 
 A personal macOS menu-bar recorder with local Whisper transcription. On macOS 14.2+, Recordi captures the macOS default microphone and uses a private, unmuted Core Audio tap for computer audio. SpeexDSP uses that computer audio as a reference to reduce speaker pickup in the microphone. Audio Hijack is optional; turn off **Native Recording with Echo Cancellation** in the menu to use the legacy fallback. macOS 13–14.1 uses the fallback.
 
-The native recorder follows macOS’s default input selection, including a Bluetooth microphone. Select it in **System Settings → Sound → Input**. It does not route microphone audio to your speakers or change playback output. A Bluetooth headset microphone can still make macOS lower headset playback quality. Recordi watches default input/output changes and reopens capture with a fresh echo filter. Physical device switching and real speaker echo cancellation still need a listening test; synthetic echo tests do not establish performance in every room. A capture gap longer than two seconds stops and preserves the partial recording, so a slow Bluetooth reconnection may require starting a new recording.
+The native recorder follows macOS’s default input selection, including a Bluetooth microphone. Select it in **System Settings → Sound → Input**. It does not route microphone audio to your speakers or change playback output. A Bluetooth headset microphone can still make macOS lower headset playback quality. Recordi watches default input/output changes and reopens capture with fresh conversion state. Physical device switching and real speaker echo cancellation still need a listening test; synthetic echo tests do not establish performance in every room. A capture gap longer than two seconds stops and preserves the partial recording, so a slow Bluetooth reconnection may require starting a new recording.
 
 Click **Start Recording** and grant microphone and system-audio-only permission when macOS asks. The latter may appear under **Privacy & Security → Screen & System Audio Recording → System Audio Recording Only**; its parent settings pane contains “Screen”, but Recordi does not request screen capture. This build does not link ScreenCaptureKit. Existing screen permission from an older build can be turned off. Click **Stop Recording** to finalize audio and queue local transcription. **Open Latest Transcript** selects the newest TXT in Finder.
 
-Native capture writes a recoverable mono 16 kHz WAV in `recordings/In Progress/`, then moves the finished file into `recordings/`. If ffmpeg is available at a configured or standard Homebrew path, Recordi converts the finished WAV to MP3 at 128 kbps (about 58 MB per hour), validates it, and removes the intermediate WAV. Otherwise, or if conversion fails, it keeps WAV (about 115 MB per hour). **The downloadable package does not bundle ffmpeg, so a fresh installation saves WAV.** Both formats transcribe locally. Readable interrupted WAV recordings are recovered on the next launch; a crash may lose the last uncommitted second.
+Native capture temporarily saves separate microphone and computer channels in a recoverable **48 kHz lossless WAV**, under `recordings/In Progress/Sources/<recording>/sources.wav`. After stopping, Recordi applies echo cancellation, built-in DC filtering and up to 6 dB stationary-noise suppression to the microphone. Computer audio bypasses those filters. Both are mixed with headroom, with no automatic gain boost or voice gate.
+
+The library shows **one compressed M4A recording**, encoded once to AAC at 96 kbps (about **43 MB/hour**). Encoding is built into macOS; ffmpeg is not needed. Temporary raw and cleaned WAVs are removed **only after the M4A fully decodes, its duration is verified, and transcription is queued**. Transcription decodes M4A to a disposable PCM WAV, removed afterward; Recordi never recompresses the finished audio after transcription. Settings → Audio explains storage. During capture/cleanup, allow roughly 1 GB of free space per hour for temporary audio.
+
+The menu shows **Cleaning up recording…** while finishing; transcription follows automatically. Failed cleanup/compression leaves the temporary originals available and reports the error. Relaunching retries interrupted cleanup without duplicating completed meetings. WAV headers are checkpointed every second; a crash may lose the last uncommitted second. Updates and deletion wait for cleanup to finish. Old mono WAVs in `recordings/In Progress/` are still recovered. Existing recordings and imported files are not automatically cleaned or recompressed. [Audio design, evidence and limitations](docs/audio-quality.md).
 
 The menu-bar meter shows recent captured audio levels. Native capture warns when microphone buffers stop arriving, but cannot reliably distinguish system-audio silence from unavailable or revoked system-audio capture; the Audio Hijack fallback checks file growth, readability and saved routing. Both check storage before starting and prevent idle sleep during recording. Closing the lid or explicitly sleeping the Mac can still interrupt capture. The mixed meter cannot prove both sources are audible: make a short recording with your voice and computer audio after changing devices.
 
-To transcribe an existing audio file, choose **Transcribe Recording…** from the menu and select an MP3, FLAC or WAV. Recordi copies external files into `recordings/`, keeps the original untouched, and queues transcription. The TXT appears in `transcripts/`; conflicting names receive a numbered suffix.
+To transcribe an existing audio file, choose **Transcribe Recording…** from the menu and select an M4A, MP3, FLAC or WAV. Recordi copies external files into `recordings/`, keeps the original untouched, and queues transcription. The TXT appears in `transcripts/`; conflicting names receive a numbered suffix.
+
+**Recording interruptions:** temporary audio-buffer overloads resume automatically, with any missing audio kept as a gap at its original time and a warning. Disk writing has its own bounded 30-second queue. An automatic stop (including silence or critically low storage) immediately beeps, shows a floating alert until acknowledged, and leaves an orange menu warning. This in-app alert works independently of notification permission; system notifications also use sound. macOS muting, sleep, or an app/OS crash can prevent immediate presentation; an interrupted-session marker triggers an alert when Recordi next launches. Start/stop reasons and capture counters are in `logs/Recording events.log` and the macOS unified log.
+
+Recordi checks storage every five seconds, warns below roughly 2 GB or 20 minutes of estimated room, and stops with an alert before consuming the space needed to finish cleanup. Estimates include the growing raw recording and temporary cleanup files; other apps can consume space faster. Starting requires at least 1 GB free. If cleanup cannot complete, original audio stays under `recordings/In Progress/Sources`; free space and restart Recordi to recover it. Recordi never deletes your other files to make room.
 
 **Stop After 5 Minutes of Silence** is enabled by default in the menu. Native capture tracks continuous silence in its mixed audio, and the fallback checks the current file every 15 seconds for at least five continuous minutes below −60 dBFS in every channel. A quiet microphone alone is insufficient if the computer audio is audible. Short reads, decode errors, stale file writes, and ambiguous sources do not trigger a stop. It checks only the managed recording created at the current session start; split recordings and recordings saved elsewhere may not be eligible. The stop can occur a few seconds after five minutes because of polling and encoder buffering.
 
@@ -22,7 +30,7 @@ Disable the menu option for deliberate long silent breaks. Enabling it mid-recor
 
 Recordi appears in the Dock and menu bar. Clicking its Dock icon opens the library; closing the library window keeps Recordi running.
 
-Choose **Meeting Library…** from Recordi's menu. Existing MP3, FLAC and WAV recordings in `recordings/`, and TXT files in `transcripts/`, are cataloged automatically. Audio is cataloged while recording is idle; a finished transcript can enter the library immediately, even while another recording is underway. Importing into the library does not move files or retranscribe completed recordings.
+Choose **Meeting Library…** from Recordi's menu. Existing M4A, MP3, FLAC and WAV recordings in `recordings/`, and TXT files in `transcripts/`, are cataloged automatically. Audio is cataloged while recording is idle; a finished transcript can enter the library immediately, even while another recording is underway. Importing into the library does not move files or retranscribe completed recordings.
 
 - **Find a meeting:** keyword search covers titles, descriptions, tags, summaries, full transcripts, meeting details and project names. Filter by project, attendee or date, and sort newest first, oldest first or by title. Search runs locally and works without an API key.
 - **Browse by date:** switch to **Calendar** at the top of the library. Browse months or choose **Today**, then click a day to reveal its meetings in time order below the calendar, with each recording’s length when available. Project colors carry into the calendar, and search, project, pin and people filters still apply. Click a meeting to open its transcript, summary and audio; **Back to Calendar** returns to the same month. The calendar uses each recording’s date in your Mac’s local time zone.
@@ -134,7 +142,7 @@ These steps are only needed when native recording is disabled. Echo cancellation
    ~/Documents/Recordi/recordings/
    ```
 
-While Audio Hijack is open and Meeting Recorder is idle, Recordi also checks that session’s finished-recording list. Misplaced MP3, FLAC and WAV recordings are moved into Recordi’s recordings folder using Audio Hijack’s own move operation, then picked up for transcription. Playing files, active sessions and existing destination filenames are left untouched. If Audio Hijack is closed, Recordi waits until it is next opened; it does not launch Audio Hijack just to scan.
+While Audio Hijack is open and Meeting Recorder is idle, Recordi also checks that session’s finished-recording list. Misplaced M4A, MP3, FLAC and WAV recordings are moved into Recordi’s recordings folder using Audio Hijack’s own move operation, then picked up for transcription. Playing files, active sessions and existing destination filenames are left untouched. If Audio Hijack is closed, Recordi waits until it is next opened; it does not launch Audio Hijack just to scan.
 
 You can use the existing working session as a reference, but check the microphone, output device, and destination on each Mac.
 
@@ -171,7 +179,7 @@ Audio, transcripts and logs are under `~/Documents/Recordi`:
 
 | Folder | Contents |
 | --- | --- |
-| `recordings/` | Finalized MP3, FLAC or WAV audio, preserved after transcription |
+| `recordings/` | Finalized M4A, MP3, FLAC or WAV audio, preserved after transcription |
 | `recordings/In Progress/` | Temporary native capture/encoding files; readable interrupted WAVs recover on launch |
 | `transcripts/` | Plain-text TXT transcripts |
 | `transcripts/Metadata/` | Automatically saved meeting organization and project logos for folder sync |
@@ -189,13 +197,13 @@ Recordings, transcripts, logs, model files, generated commands, signing material
 
 For the packaged app:
 
-1. Finish any recording or transcription, then choose **Download Updates…** from Recordi’s menu (or open the [latest release](https://github.com/Ben-Keller/recordi/releases/latest)).
+1. Finish any recording or transcription, then choose **Check for Updates…** from Recordi’s menu, then **Download Update**. Older versions call this **Download Updates…** and open the [latest release](https://github.com/Ben-Keller/recordi/releases/latest).
 2. Download **Recordi-Apple-Silicon.zip** and extract the whole ZIP.
 3. Double-click **Update Recordi.command**. Keep the window open until **Update verified** appears; Recordi reopens automatically. **Set Up Recordi.command** also detects updates.
 
 Updates check that recording and transcription are idle; an older app without current status reporting must be quit manually first. They replace the app as a complete signed bundle, reuse the verified model (no 1.6 GB download), preserve recordings, transcripts, library metadata/logos/preferences, queue/state, and configured model/Audio Hijack paths, and regenerate local helper scripts. The API key stays in Keychain. The optional Audio Hijack session/routing needs no setup again. On macOS 14.2+, leave **Native Recording with Echo Cancellation** enabled for direct capture; this preference is preserved if you previously changed it. Audio Hijack can remain closed when using native recording. The installer still runs a short public-sample transcription check. No Git, Homebrew, build tools or signing setup is needed on the other Mac.
 
-macOS may still require **Privacy & Security → Open Anyway** for a newly downloaded release because the app is not Apple-notarized. The menu link opens the releases page; it does not silently download or install updates.
+macOS may still require **Privacy & Security → Open Anyway** for a newly downloaded release because the app is not Apple-notarized. The menu compares your installed build with the latest published release and offers a direct ZIP download. If the check fails, it offers the release page. Installation remains explicit through Update Recordi.command. An older installer refuses to overwrite a newer build.
 
 **Pushing source code alone does not publish an app update.** The maintainer must build, test and attach the ZIP to a GitHub release. The release link supplies the most recently published build; changes in this checkout appear there only after a new ZIP is published.
 
@@ -221,7 +229,7 @@ Finish recording and transcription before running the installer. Installation pr
 ./scripts/test-native-capture.sh # Explicit live microphone/system capture and low-volume sample playback
 ```
 
-The installer also runs real MP3, FLAC and WAV transcriptions of the bundled public sample. The standard tests do not start a live microphone recording. `scripts/test-native-capture.sh` is a separate, explicit live capture test requiring macOS audio permission. It plays a short public sample, checks both input streams, reopens devices, and verifies stop/start. It does not establish acoustic echo quality in every room or physical Bluetooth hot-plug behavior. Test output stays in temporary directories or `.build/`.
+The installer also runs real M4A, MP3, FLAC and WAV transcriptions of the bundled public sample. The standard tests do not start a live microphone recording. `scripts/test-native-capture.sh` is a separate, explicit live capture test requiring macOS audio permission. It plays a short public sample, checks both input streams, reopens devices, and verifies stop/start. It does not establish acoustic echo quality in every room or physical Bluetooth hot-plug behavior. Test output stays in temporary directories or `.build/`.
 
 ## Build a download (maintainers)
 
@@ -231,7 +239,7 @@ With CMake, Apple Command Line Tools, and the existing local signing identity on
 ./scripts/package.sh
 ```
 
-This builds pinned whisper.cpp v1.9.4 from checksum-verified official source, statically links its libraries with embedded Metal shaders, signs the helper and app, and creates `.build/download/Recordi-Apple-Silicon.zip` plus `SHA256SUMS.txt`. SpeexDSP 1.2.1 echo cancellation is compiled from the vendored source; the app bundles its BSD license and the Whisper dependency notices. No recordings, transcripts, signing keys, or model are packaged. The archive is uploaded as a GitHub release asset, not a Git source file.
+This builds pinned whisper.cpp v1.9.4 from checksum-verified official source, statically links its libraries with embedded Metal shaders, signs the helper and app, and creates `.build/download/Recordi-Apple-Silicon.zip` plus `SHA256SUMS.txt` and `Recordi-update.json`. SpeexDSP 1.2.1 resampling, echo cancellation and noise suppression are compiled from the vendored source; the app bundles its BSD license and the Whisper dependency notices. No recordings, transcripts, signing keys, or model are packaged. The archive is uploaded as a GitHub release asset, not a Git source file.
 
 Before publishing, update the version/build in `scripts/build.sh`, commit and push the intended changes, then run:
 
@@ -239,12 +247,13 @@ Before publishing, update the version/build in `scripts/build.sh`, commit and pu
 ./scripts/package.sh
 ./scripts/test-package.sh
 # Publish only after both commands succeed, using the version built above:
-gh release create v0.4.0 --target "$(git rev-parse HEAD)" --latest \
-  --title "Recordi 0.4.0" --notes-file docs/releases/v0.4.0.md \
-  .build/download/Recordi-Apple-Silicon.zip .build/download/SHA256SUMS.txt
+gh release create v0.4.1 --target "$(git rev-parse HEAD)" --latest \
+  --title "Recordi 0.4.1" --notes-file docs/releases/v0.4.1.md \
+  .build/download/Recordi-Apple-Silicon.zip .build/download/SHA256SUMS.txt \
+  .build/download/Recordi-update.json
 ```
 
-Write the corresponding release notes before publishing. The release target must be the pushed commit used for the build; use a new version/tag for subsequent releases. The package test performs an isolated fresh install and update without Audio Hijack, checks clean app replacement, signatures, custom-path/model reuse and data/state preservation, and runs real MP3/FLAC/WAV transcriptions. Do not upload source archives as the installer. Notarization and automatic installation remain separate from this lightweight update flow.
+Publish all three assets together; the update checker reads `Recordi-update.json` from the latest GitHub release. Keep build numbers increasing across releases. Write the corresponding release notes before publishing. The release target must be the pushed commit used for the build; use a new version/tag for subsequent releases. The package test performs an isolated fresh install and update without Audio Hijack, checks clean app replacement, signatures, custom-path/model reuse and data/state preservation, and runs real MP3/FLAC/WAV transcriptions. Do not upload source archives as the installer. Notarization and automatic installation remain separate from this lightweight update flow.
 
 ## Uninstall
 
@@ -258,3 +267,13 @@ For a source checkout, quit Recordi, then run:
 ```
 
 Recordings, transcripts, logs, library metadata/logos/preferences, completion records, the model, and the signing identity are kept. Use **Remove Key** in **Settings** before uninstalling if you also want to remove its OpenAI API key from Keychain. If you used the fallback, remove the Recording Stop automation from Audio Hijack manually. Homebrew dependencies are kept.
+
+### Compare audio quality
+
+Choose **Audio Quality Test…** in the menu bar for a guided, separate test. After stopping, compare matched-level cleanup versions and AAC compression in the local listening page. Repeat once with speakers and once with headphones. Test files stay in `Audio Quality Tests/`; delete that session folder after listening. Normal recording settings are unchanged. See [the audio design and test procedure](docs/audio-quality.md#controlled-listening-tests).
+
+### Saved OpenAI key
+
+Recordi keeps the API key in macOS Keychain and reuses it automatically. If an older installation repeatedly asks for the Mac password, open **Settings → Meeting intelligence → Authorize Saved Key** once. Complete the macOS approval there; the key is transferred inside the app to its stable signed credential component. Background summaries never open password dialogs. A locked or unauthorized Keychain pauses the queue until access is restored.
+
+The component and app verify each other's signing identity, and credentials travel only through private process pipes and memory, never command arguments, logs, preferences or backups. Its exact signed binary is reused across ordinary app builds. Updating the credential component itself, changing signing identity, deleting the build cache before rebuilding it, or locking the login Keychain can require authorization again. The previous Keychain item is retained for rollback; **Remove Key** removes both copies. `scripts/test-credentials.sh` verifies access across a changed app signature using a disposable dummy key and rejects unrelated callers.

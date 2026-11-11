@@ -4,8 +4,8 @@ public extension JobStore {
     /// Copy external files into managed storage; never move or modify the selected original.
     @discardableResult func importRecording(_ url: URL) throws -> Bool {
         let source = url.standardizedFileURL.resolvingSymlinksInPath()
-        guard ["mp3", "flac", "wav"].contains(source.pathExtension.lowercased()) else {
-            throw RecordiError("Choose an MP3, FLAC or WAV recording.")
+        guard ["mp3", "flac", "wav", "m4a"].contains(source.pathExtension.lowercased()) else {
+            throw RecordiError("Choose an M4A, MP3, FLAC or WAV recording.")
         }
         if source.deletingLastPathComponent() == paths.audio.standardizedFileURL.resolvingSymlinksInPath() {
             return try enqueue(source)

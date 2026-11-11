@@ -1,2 +1,2 @@
-# Preserve upstream SpeexDSP headers verbatim, including their trailing blank lines.
-vendor/SpeexDSP/** whitespace=-blank-at-eof
+# Preserve upstream SpeexDSP headers verbatim, including their original whitespace.
+vendor/SpeexDSP/** whitespace=-blank-at-eof,-space-before-tab

@@ -28,8 +28,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Recordi</string>
 <key>CFBundleIconFile</key><string>Recordi</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4.0</string>
-<key>CFBundleVersion</key><string>25</string>
+<key>CFBundleShortVersionString</key><string>0.4.1</string>
+<key>CFBundleVersion</key><string>34</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSMicrophoneUsageDescription</key><string>Recordi records your microphone locally to transcribe meetings and cancel speaker echo.</string>
 <key>NSAudioCaptureUsageDescription</key><string>Recordi records computer audio locally for meeting transcripts and speaker echo cancellation.</string>
@@ -57,6 +57,20 @@ else
   # A source build must not accidentally ship a helper left from an earlier package build.
   rm -rf "$APP/Contents/Helpers" "$APP/Contents/Resources/Licenses"
 fi
+# A stable signed credential executable avoids per-build cdhash permission prompts
+# for locally signed macOS apps. Reuse exact bytes while its sources/identity match.
+CREDENTIAL_SOURCE_HASH="$(cat app/Core/CredentialIdentity.swift app/Credentials/main.swift | shasum -a 256 | cut -d' ' -f1)"
+CREDENTIAL_CACHE="$ROOT/.build/credential-helper/$SIGNING_ID/$CREDENTIAL_SOURCE_HASH"
+mkdir -p "$CREDENTIAL_CACHE" "$APP/Contents/Helpers"
+if [[ ! -f "$CREDENTIAL_CACHE/recordi-credentials" ]]; then
+  CLANG_MODULE_CACHE_PATH="$ROOT/.build/module-cache" swiftc -O -target arm64-apple-macos13.0 \
+    app/Core/CredentialIdentity.swift app/Credentials/main.swift -o "$CREDENTIAL_CACHE/recordi-credentials.tmp"
+  /usr/bin/codesign --force --sign "$SIGNING_ID" --keychain "$HOME/Library/Keychains/login.keychain-db" \
+    --options runtime --timestamp=none --identifier local.recordi.credentials "$CREDENTIAL_CACHE/recordi-credentials.tmp"
+  mv "$CREDENTIAL_CACHE/recordi-credentials.tmp" "$CREDENTIAL_CACHE/recordi-credentials"
+fi
+/usr/bin/codesign --verify --strict "$CREDENTIAL_CACHE/recordi-credentials"
+cp "$CREDENTIAL_CACHE/recordi-credentials" "$APP/Contents/Helpers/recordi-credentials"
 mkdir -p "$APP/Contents/Resources/Licenses"
 cp "$ROOT/vendor/SpeexDSP/COPYING" "$APP/Contents/Resources/Licenses/SpeexDSP.txt"
 /usr/bin/codesign --force --sign "$SIGNING_ID" --keychain "$HOME/Library/Keychains/login.keychain-db" \

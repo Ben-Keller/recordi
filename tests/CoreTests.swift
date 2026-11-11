@@ -348,6 +348,11 @@ final class CoreTests {
         checkTrue(state.begin("start")); checkFalse(state.begin("start"))
         state.accept(SessionReply(id: "x", running: true, runTime: 0))
         checkTrue(state.begin("stop"))
+        state.beginFinishing()
+        checkEqual(state.running, false); checkTrue(state.busy)
+        checkFalse(state.begin("status")); checkFalse(state.begin("start"))
+        state.accept(SessionReply(id: "x", running: false, runTime: 0))
+        checkFalse(state.busy); checkTrue(state.begin("start"))
         checkEqual(done.wait(timeout: .now() + 10), .success)
         checkEqual(try store.jobs().first?.status, "complete")
     }

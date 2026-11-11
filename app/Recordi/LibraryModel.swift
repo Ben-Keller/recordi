@@ -66,6 +66,8 @@ final class LibraryModel: ObservableObject {
     private var scanRequested = false
     private var calendarOpened = false
     // Injectable so the actual queue can be exercised without a credential or network.
+    @Published var keyOperationBusy = false
+    @Published var keyNeedsAuthorization = false
     var readSummaryKey: () throws -> String? = LibraryKeychain.read
     var generateSummary: (String, String, LibraryMeeting, [LibraryProject]) async throws -> LibraryEnrichment = { key, model, meeting, projects in
         try await MeetingSummaryClient(apiKey: key, model: model).summarize(meeting: meeting, projects: projects)
@@ -281,7 +283,7 @@ final class LibraryModel: ObservableObject {
         }
         let hasLinkedFiles = files.contains { $0.1 != nil }
         var details = hasLinkedFiles
-            ? ["Recordi will move the linked audio and transcript to the Mac’s Trash, including files renamed within Recordi."]
+            ? ["Recordi will move the linked audio, transcript, and any unprocessed original recording to the Mac’s Trash, including files renamed within Recordi."]
             : ["This conversation has no linked audio or transcript files."]
         if !existing.isEmpty {
             details.append(existing.joined(separator: "\n"))
@@ -379,7 +381,7 @@ final class LibraryModel: ObservableObject {
     }
 
     private func processNextSummary() {
-        guard !summaryBusy, !stopped, !backups.restoring, preferences.hasAPIKey, let store else { return }
+        guard !summaryBusy, !stopped, !keyOperationBusy, !keyNeedsAuthorization, !backups.restoring, preferences.hasAPIKey, let store else { return }
         summaryBusy = true
         let model = preferences.model
         summaryTask = Task { @MainActor [weak self] in
@@ -408,12 +410,18 @@ final class LibraryModel: ObservableObject {
                     self.refresh(synchronize: false)
                     return
                 }
-                guard let key = try self.readSummaryKey(), !key.isEmpty else { throw RecordiError("Add your OpenAI API key in Settings.") }
+                let readKey = self.readSummaryKey
+                guard let key = try await self.onDisk({ try readKey() }), !key.isEmpty else { throw RecordiError("Add your OpenAI API key in Settings.") }
+                try Task.checkCancellation()
+                guard !self.stopped, self.preferences.hasAPIKey else { throw CancellationError() }
                 let result = try await self.generateSummary(key, model, meeting, projectList)
                 try Task.checkCancellation()
                 guard !self.stopped else { return }
                 try await self.onDisk { try store.applyEnrichment(id: meeting.id, enrichment: result, sourceHash: meeting.transcriptHash) }
             } catch {
+                if error is LibraryKeychain.AuthorizationRequired {
+                    self.keyNeedsAuthorization = true; self.errorMessage = error.localizedDescription
+                }
                 if let pending, !self.stopped {
                     try? await self.onDisk { try store.failSummary(id: pending.id, message: error.localizedDescription) }
                 }
@@ -430,11 +438,16 @@ final class LibraryModel: ObservableObject {
         }
     }
 
-    func saveSettings(key: String, automatic: Bool, model: String) -> Bool {
+    func saveSettings(key: String, automatic: Bool, model: String) async -> Bool {
+        guard !keyOperationBusy else { return false }
+        keyOperationBusy = true; defer { keyOperationBusy = false }
         guard !backups.restoring else { errorMessage = "Wait for the backup to finish restoring before changing settings."; return false }
         do {
             let cleanKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !cleanKey.isEmpty { try LibraryKeychain.save(cleanKey) }
+            if !cleanKey.isEmpty {
+                try await onDisk { try LibraryKeychain.save(cleanKey) }
+                keyNeedsAuthorization = false
+            }
             var prefs = preferences
             if !cleanKey.isEmpty { prefs.hasAPIKey = true }
             prefs.automaticSummaries = automatic
@@ -445,14 +458,38 @@ final class LibraryModel: ObservableObject {
         } catch { errorMessage = error.localizedDescription; return false }
     }
 
-    func removeKey() {
-        guard !backups.restoring else { return }
+    func removeKey() async {
+        guard !backups.restoring, !keyOperationBusy else { return }
+        keyOperationBusy = true; defer { keyOperationBusy = false }
+        summaryTask?.cancel()
         do {
-            try LibraryKeychain.delete()
+            try await onDisk { try LibraryKeychain.delete() }
+            keyNeedsAuthorization = false
             var prefs = preferences; prefs.hasAPIKey = false; prefs.automaticSummaries = false
             try atomic(prefs, to: preferencesURL); preferences = prefs
             summaryTask?.cancel()
         } catch { errorMessage = error.localizedDescription }
+    }
+
+    func authorizeSavedKey() async {
+        guard !keyOperationBusy, !backups.restoring else { return }
+        keyOperationBusy = true
+        do {
+            try await onDisk { try LibraryKeychain.authorizeSavedKey() }
+            keyNeedsAuthorization = false; errorMessage = nil
+            if let store {
+                try await onDisk {
+                    for meeting in try store.meetings() where meeting.summaryState == "failed" {
+                        let message = meeting.summaryError ?? ""
+                        if message.contains("macOS needs one-time approval") || message.contains("Keychain access was not allowed") || message.contains("Unlock your login Keychain") {
+                            try store.requestSummary(id: meeting.id, automatic: meeting.summaryAutomatic)
+                        }
+                    }
+                }
+            }
+        } catch { errorMessage = error.localizedDescription }
+        keyOperationBusy = false
+        refresh(synchronize: false)
     }
 
     func chooseLogo(projectID: String) -> String? {
@@ -480,7 +517,7 @@ final class LibraryModel: ObservableObject {
     func linkAudio(_ meeting: LibraryMeeting) {
         let picker = NSOpenPanel(); picker.title = "Link Existing Recording"
         picker.message = "Choose this meeting’s recording inside Recordi’s recordings folder. Files will not be moved."
-        picker.directoryURL = paths.audio; picker.allowedContentTypes = [.mp3, .wav, .init(filenameExtension: "flac")!]
+        picker.directoryURL = paths.audio; picker.allowedContentTypes = [.mpeg4Audio, .mp3, .wav, .init(filenameExtension: "flac")!]
         guard picker.runModal() == .OK, let url = picker.url else { return }
         mutate { try $0.linkAudio(meetingID: meeting.id, audioPath: url.path) }
     }

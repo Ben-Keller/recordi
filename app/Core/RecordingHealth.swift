@@ -33,8 +33,8 @@ public struct RecordingHealth {
 public enum RecordingChecks {
     public static func checkStorage(_ paths: Paths) throws {
         let attributes = try fm.attributesOfFileSystem(forPath: paths.audio.path)
-        if let available = attributes[.systemFreeSize] as? NSNumber, available.int64Value < 500 * 1024 * 1024 {
-            throw RecordiError("Less than 500 MB of disk space remains. Free some space before recording.")
+        if let available = attributes[.systemFreeSize] as? NSNumber, available.int64Value < 1024 * 1024 * 1024 {
+            throw RecordiError("Less than 1 GB of disk space remains. Free some space before recording.")
         }
         let probe = paths.audio.appendingPathComponent(".recordi-write-check-" + UUID().uuidString)
         defer { try? fm.removeItem(at: probe) }

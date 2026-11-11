@@ -36,7 +36,7 @@ enum IconArt {
             func color(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> NSColor { NSColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: 1) }
             let ink = color(24, 62, 65)
             let background = NSBezierPath(roundedRect: NSRect(x: 48, y: 48, width: 928, height: 928), xRadius: 210, yRadius: 210)
-            NSGradient(starting: color(255, 244, 215), ending: color(241, 218, 178))!.draw(in: background, angle: -90)
+            NSColor.white.setFill(); background.fill()
             // Soft, offset shadow keeps the recorder tactile without losing the clean silhouette.
             NSGraphicsContext.saveGraphicsState()
             let shadow = NSShadow(); shadow.shadowColor = ink.withAlphaComponent(0.18); shadow.shadowBlurRadius = 28; shadow.shadowOffset = NSSize(width: 0, height: -18); shadow.set()

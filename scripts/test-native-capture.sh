@@ -17,6 +17,7 @@ state = home/'Library/Application Support/Recordi/state'
 result = state/'native-smoke.json'
 print('Live test home:', home, flush=True)
 subprocess.run(['/usr/bin/open', '-n', str(app), '--env', 'RECORDI_HOME='+str(home), '--env', 'RECORDI_NATIVE_SMOKE=1'], check=True)
+player = subprocess.Popen(['/usr/bin/afplay', '-v', '0.2', str(root/'tests/fixtures/jfk.wav')])
 started = False
 for _ in range(300):
     if result.exists(): break
@@ -26,21 +27,31 @@ for _ in range(300):
     if started: break
     time.sleep(.2)
 if started:
-    # Allow Bluetooth profile settling and the test's mid-recording reopen before playback.
-    time.sleep(5)
-    player = subprocess.Popen(['/usr/bin/afplay', '-v', '0.2', str(root/'tests/fixtures/jfk.wav')])
-    try: player.wait(timeout=4)
+    # Finish the first speech sample, then play another through the route reopen.
+    try: player.wait(timeout=12)
     except subprocess.TimeoutExpired: player.terminate(); player.wait()
+    player = subprocess.Popen(['/usr/bin/afplay', '-v', '0.2', str(root/'tests/fixtures/jfk.wav')])
 for _ in range(200):
     if result.exists(): break
     time.sleep(.2)
+if player.poll() is None: player.terminate(); player.wait()
 if not result.exists(): sys.exit('Live test did not finish. Check macOS audio permissions and the test app; no success is claimed.')
 evidence = json.loads(result.read_text())
 print(json.dumps(evidence, indent=2))
 assert evidence.get('success') == 'true', 'Live capture failed'
 assert int(evidence['microphoneBuffers']) > 0 and int(evidence['systemBuffers']) > 0
 assert float(evidence['systemPeak']) > .001, 'System audio did not contain the audible test sample'
+assert evidence.get('unchangedRoutesIgnored') == 'passed'
 assert evidence.get('routeReopen') == 'passed' and evidence.get('stopStart') == 'passed'
 assert evidence.get('warning') == 'none'
+assert evidence.get('cleanup') == 'passed'
+assert evidence.get('comparisonIsolated') == 'passed'
+for source in ['mic', 'system']:
+    assert evidence[source+'_bufferFault'] == '0', 'Callback queue fault'
+    assert int(evidence[source+'_callbacks']) > 0
+    assert float(evidence[source+'_maxCallbackMicroseconds']) < 5000, 'Callback unexpectedly slow'
+
+assert evidence.get('temporarySourcesRemoved') == 'true'
+assert pathlib.Path(evidence['cleanedFile']).exists()
 print('PASS audio-only build, live default microphone/system audio, route reopen, and stop/start')
 PY

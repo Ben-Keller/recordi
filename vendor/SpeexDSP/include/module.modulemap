@@ -1,4 +1,6 @@
 module CSpeexDSP {
  header "speex/speex_echo.h"
+ header "speex/speex_preprocess.h"
+ header "speex/speex_resampler.h"
  export *
 }

@@ -340,6 +340,10 @@ public final class LibraryStore: @unchecked Sendable {
     /// both locks prevents a pending job or recovery scan from recreating deleted files.
     /// The injectable move keeps tests entirely inside their isolated fixture folders.
     public func deleteRecording(id: String, trash: (URL) throws -> URL = LibraryStore.moveRecordingFileToTrash) throws {
+        let cleanupLock: FileLock
+        do { cleanupLock = try FileLock(paths.state.appendingPathComponent("cleanup.lock")) }
+        catch { throw RecordiError("Audio cleanup is running. Wait for it to finish, then delete the recording.") }
+        defer { withExtendedLifetime(cleanupLock) {} }
         let workerLock: FileLock
         do { workerLock = try FileLock(paths.state.appendingPathComponent("worker.lock")) }
         catch { throw RecordiError("A transcription is running. Wait for it to finish, then delete the recording.") }
@@ -349,10 +353,11 @@ public final class LibraryStore: @unchecked Sendable {
         try locked {
             let meeting = try requireMeeting(id)
             let audio = try deletionSource(path: meeting.audioPath, identity: meeting.audioIdentity,
-                                           directory: paths.audio, extensions: ["mp3", "flac", "wav"])
+                                           directory: paths.audio, extensions: ["mp3", "flac", "wav", "m4a"])
             let transcript = try deletionSource(path: meeting.transcriptPath, identity: meeting.transcriptIdentity,
                                                 directory: paths.transcripts, extensions: ["txt"])
-            let sources = [audio, transcript].compactMap { $0 }
+            let original = try NativeArchive.original(for: meeting.audioIdentity, paths: paths)
+            let sources = [audio, transcript, original].compactMap { $0 }
             var audioPaths = Set(audio.map { [$0.path] } ?? [])
             // If a file was renamed since indexing, the old job can still point to
             // its now-missing path. Never remove a job for a replacement at that path.
@@ -642,7 +647,7 @@ public final class LibraryStore: @unchecked Sendable {
         try locked {
             let url = URL(fileURLWithPath: audioPath).standardizedFileURL
             guard url.deletingLastPathComponent() == paths.audio.standardizedFileURL,
-                  ["wav", "mp3", "flac"].contains(url.pathExtension.lowercased()),
+                  ["wav", "mp3", "flac", "m4a"].contains(url.pathExtension.lowercased()),
                   let file = try snapshot(url) else { throw RecordiError("Choose a finished recording from Recordi’s recordings folder.") }
             try transaction {
                 var target = try requireMeeting(meetingID)
@@ -667,7 +672,7 @@ public final class LibraryStore: @unchecked Sendable {
     /// Transcript-only scans can run during capture without probing or treating skipped audio as missing.
     @discardableResult public func syncFiles(includeAudio: Bool = true) throws -> Int {
         try locked {
-            let audio = includeAudio ? try files(in: paths.audio, extensions: ["mp3", "flac", "wav"]) : []
+            let audio = includeAudio ? try files(in: paths.audio, extensions: ["mp3", "flac", "wav", "m4a"]) : []
             let text = try files(in: paths.transcripts, extensions: ["txt"])
             let audioIdentities = Set(audio.map(\.identity))
             let transcriptIdentities = Set(text.map(\.identity))

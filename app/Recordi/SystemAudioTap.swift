@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreAudio
+import CCaptureBuffer
 import RecordiCore
 
 /// Private, unmuted audio-only tap. Never becomes a system input or output device.
@@ -7,12 +8,20 @@ import RecordiCore
 final class SystemAudioTap {
     private var tap = AudioObjectID(kAudioObjectUnknown)
     private var device = AudioObjectID(kAudioObjectUnknown)
+    private var buffer: CaptureBuffer?
     private var io: AudioDeviceIOProcID?
+    private var outputRoute: AudioDeviceRoute?
+    func needsRefresh() throws -> Bool {
+        if try AudioDeviceRoute.current(input: false) != outputRoute { return true }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioTapPropertyFormat, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var asbd = AudioStreamBasicDescription(), size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        try check(AudioObjectGetPropertyData(tap, &address, 0, nil, &size, &asbd), "Read changed system-audio format")
+        return CaptureFormat.pcm(asbd) != buffer?.format
+    }
     private var formatListener: AudioObjectPropertyListenerBlock?
-    private let queue: DispatchQueue
-    init(queue: DispatchQueue) { self.queue = queue }
-    func start(receive: @escaping (AVAudioPCMBuffer, UInt64) -> Void, changed: @escaping () -> Void) throws {
+    func start(prepared: (CaptureBuffer) -> Void, changed: @escaping () -> Void) throws {
         do {
+            outputRoute = try AudioDeviceRoute.current(input: false)
             let description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
             description.name = "Recordi System Audio"
             description.isPrivate = true
@@ -21,7 +30,7 @@ final class SystemAudioTap {
             var address = AudioObjectPropertyAddress(mSelector: kAudioTapPropertyFormat, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
             var asbd = AudioStreamBasicDescription(); var size = UInt32(MemoryLayout.size(ofValue: asbd))
             try check(AudioObjectGetPropertyData(tap, &address, 0, nil, &size, &asbd), "Read system-audio format")
-            guard let format = AVAudioFormat(streamDescription: &asbd), asbd.mBytesPerFrame > 0 else { throw RecordiError("System audio has no usable format.") }
+            guard let format = CaptureFormat.pcm(asbd), asbd.mBytesPerFrame > 0 else { throw RecordiError("System audio has no usable format.") }
             let aggregate: [String: Any] = [
                 kAudioAggregateDeviceNameKey: "Recordi Audio Capture",
                 kAudioAggregateDeviceUIDKey: "local.recordi.capture." + UUID().uuidString,
@@ -30,11 +39,10 @@ final class SystemAudioTap {
                 kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: description.uuid.uuidString, kAudioSubTapDriftCompensationKey: true]]
             ]
             try check(AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &device), "Create audio capture device")
-            let bytesPerFrame = asbd.mBytesPerFrame
-            try check(AudioDeviceCreateIOProcIDWithBlock(&io, device, queue) { _, input, inputTime, _, _ in
-                guard inputTime.pointee.mFlags.contains(.hostTimeValid), let pcm = copyCapturedPCM(input, format: format, bytesPerFrame: bytesPerFrame) else { return }
-                receive(pcm, inputTime.pointee.mHostTime)
-            }, "Prepare system-audio capture")
+            let buffer = try CaptureBuffer(format: format)
+            self.buffer = buffer
+            prepared(buffer)
+            try check(AudioDeviceCreateIOProcID(device, recordi_capture_io_proc(), UnsafeMutableRawPointer(buffer.handle), &io), "Prepare system-audio capture")
             let listener: AudioObjectPropertyListenerBlock = { _, _ in changed() }
             try check(AudioObjectAddPropertyListenerBlock(tap, &address, .main, listener), "Observe system-audio format")
             formatListener = listener

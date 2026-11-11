@@ -12,6 +12,10 @@ public enum UpdateReadiness {
     /// Refuses updates while a recording or transcription is active or uncertain.
     /// Run immediately before asking the app to quit, and again after it exits.
     public static func check(paths: Paths, now: Date = Date()) throws -> Result {
+        let cleanupLock: FileLock
+        do { cleanupLock = try FileLock(paths.state.appendingPathComponent("cleanup.lock")) }
+        catch { throw RecordiError("Recordi is finishing audio cleanup. Wait before updating.") }
+        defer { withExtendedLifetime(cleanupLock) {} }
         let workerLock: FileLock
         do { workerLock = try FileLock(paths.state.appendingPathComponent("worker.lock")) }
         catch {

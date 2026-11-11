@@ -73,7 +73,12 @@ public final class RecoverableWAV {
     private let file: FileHandle
     private var bytes: UInt32 = 0
     private var checkpoint: UInt32 = 0
-    public init(_ url: URL) throws {
+    private let sampleRate: UInt32
+    private let channels: UInt16
+    public var framesWritten: Int64 { Int64(bytes) / Int64(channels * 2) }
+    public init(_ url: URL, sampleRate: UInt32 = 16000, channels: UInt16 = 1) throws {
+        guard (8000...192000).contains(sampleRate), (1...2).contains(channels) else { throw RecordiError("Unsupported WAV format.") }
+        self.sampleRate = sampleRate; self.channels = channels
         guard fm.createFile(atPath: url.path, contents: nil) else { throw RecordiError("Cannot create native recording.") }
         file = try FileHandle(forWritingTo: url)
         try header()
@@ -83,16 +88,17 @@ public final class RecoverableWAV {
         func text(_ s: String) { data.append(Data(s.utf8)) }
         func u16(_ n: UInt16) { var n = n.littleEndian; withUnsafeBytes(of: &n) { data.append(contentsOf: $0) } }
         func u32(_ n: UInt32) { var n = n.littleEndian; withUnsafeBytes(of: &n) { data.append(contentsOf: $0) } }
-        text("RIFF"); u32(36 + bytes); text("WAVEfmt "); u32(16); u16(1); u16(1)
-        u32(16000); u32(32000); u16(2); u16(16); text("data"); u32(bytes)
+        text("RIFF"); u32(36 + bytes); text("WAVEfmt "); u32(16); u16(1); u16(channels)
+        u32(sampleRate); u32(sampleRate * UInt32(channels) * 2); u16(channels * 2); u16(16); text("data"); u32(bytes)
         try file.seek(toOffset: 0); try file.write(contentsOf: data); try file.seekToEnd()
     }
     public func append(_ samples: [Float]) throws {
+        guard samples.count % Int(channels) == 0 else { throw RecordiError("Incomplete audio frame.") }
         guard UInt64(bytes) + UInt64(samples.count * 2) < UInt64(UInt32.max) - 36 else { throw RecordiError("Recording reached the WAV size limit.") }
         var pcm = samples.map { Int16(max(-32767, min(32767, ($0.isFinite ? $0 : 0) * 32767))).littleEndian }
         try pcm.withUnsafeMutableBytes { try file.write(contentsOf: Data($0)) }
         bytes += UInt32(samples.count * 2)
-        if bytes - checkpoint >= 32000 { try header(); try file.synchronize(); checkpoint = bytes }
+        if bytes - checkpoint >= sampleRate * UInt32(channels) * 2 { try header(); try file.synchronize(); checkpoint = bytes }
     }
     public func close() throws { try header(); try file.synchronize(); try file.close() }
     deinit { try? file.close() }

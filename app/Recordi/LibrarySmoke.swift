@@ -288,7 +288,7 @@ extension AppDelegate {
         guard model.preferences.automaticSummaries, requests == 0 else {
             throw RecordiError("Automatic organization must default on but wait for a key.")
         }
-        guard model.saveSettings(key: "", automatic: false, model: "gpt-4.1-mini") else {
+        guard await model.saveSettings(key: "", automatic: false, model: "gpt-4.1-mini") else {
             throw RecordiError("Could not save an opt-out before entering a key.")
         }
         let reopened = LibraryModel(paths: isolated)
@@ -300,7 +300,7 @@ extension AppDelegate {
         reopened.shutdown()
         await reopened.finishDiskWrites()
         model.preferences.hasAPIKey = true
-        guard model.saveSettings(key: "", automatic: true, model: "gpt-4.1-mini") else {
+        guard await model.saveSettings(key: "", automatic: true, model: "gpt-4.1-mini") else {
             throw RecordiError("Could not enable automatic organization.")
         }
         try await waitUntil({ model.meetings.filter { $0.summaryState == "complete" }.count == 12 && !model.summaryBusy },
@@ -328,7 +328,7 @@ extension AppDelegate {
                             "An already-cataloged old recording was not organized when its transcript arrived.")
         guard requests == 13 else { throw RecordiError("A newly finished transcript was not processed exactly once.") }
 
-        guard model.saveSettings(key: "", automatic: false, model: "gpt-4.1-mini") else { throw RecordiError("Could not pause automatic organization.") }
+        guard await model.saveSettings(key: "", automatic: false, model: "gpt-4.1-mini") else { throw RecordiError("Could not pause automatic organization.") }
         try "Maya: A paused meeting.".write(to: isolated.transcripts.appendingPathComponent("Paused.txt"), atomically: true, encoding: .utf8)
         model.refresh()
         try await waitUntil({ model.meetings.count == 14 && !model.refreshing }, "Paused transcript was not imported.")
@@ -345,9 +345,29 @@ extension AppDelegate {
                             "Organize Now did not run a paused automatic entry.")
         guard requests == 14 else { throw RecordiError("A manual request repeated completed meetings.") }
         try "Maya: A meeting to organize after resuming.".write(to: isolated.transcripts.appendingPathComponent("Resume.txt"), atomically: true, encoding: .utf8)
-        guard model.saveSettings(key: "", automatic: true, model: "gpt-4.1-mini") else { throw RecordiError("Could not resume automatic organization.") }
+        guard await model.saveSettings(key: "", automatic: true, model: "gpt-4.1-mini") else { throw RecordiError("Could not resume automatic organization.") }
         try await waitUntil({ model.meetings.count == 15 && model.meetings.allSatisfy({ $0.summaryState == "complete" }) && !model.summaryBusy }, "Resuming automatic organization did not drain the queue.")
         guard requests == 15 else { throw RecordiError("Queue resume repeated a completed request.") }
+        // Locked/unauthorized credentials pause admission after one failed read;
+        // they never open repeated prompts or consume every queued meeting.
+        var keyReads = 0
+        model.readSummaryKey = {
+            guard !Thread.isMainThread else { throw RecordiError("Credential read ran on the UI thread.") }
+            keyReads += 1
+            throw LibraryKeychain.AuthorizationRequired()
+        }
+        let retryIDs = Array(model.meetings.prefix(2).map(\.id))
+        try await model.onDisk { for id in retryIDs { try store.requestSummary(id: id) } }
+        model.refresh(synchronize: false)
+        try await waitUntil({ model.keyNeedsAuthorization && !model.summaryBusy }, "Credential failure did not pause automatic requests.")
+        model.refresh(synchronize: false)
+        try await waitUntil({ !model.refreshing }, "Credential pause refresh did not finish.")
+        guard keyReads == 1, requests == 15 else { throw RecordiError("Credential failure repeatedly attempted access.") }
+        model.readSummaryKey = { "offline-fixture-key" }; model.keyNeedsAuthorization = false
+        try await model.onDisk { for id in retryIDs { try store.requestSummary(id: id) } }
+        model.refresh(synchronize: false)
+        try await waitUntil({ model.meetings.allSatisfy { $0.summaryState == "complete" } && !model.summaryBusy }, "Authorized queue did not resume.")
+        guard requests == 17 else { throw RecordiError("Credential resume did not process both meetings once.") }
         model.shutdown()
         await model.finishDiskWrites()
     }

@@ -17,7 +17,7 @@ for artwork in fold flow terrain weave facet mist; do
   [[ -s "$resource" ]] || { printf 'Missing packaged library artwork: %s\n' "$resource" >&2; exit 1; }
 done
 [[ -s "$APP/Contents/Resources/Licenses/SpeexDSP.txt" ]]
-[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" == 0.4.0 ]]
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" == 0.4.1 ]]
 /usr/libexec/PlistBuddy -c 'Print :NSAudioCaptureUsageDescription' "$APP/Contents/Info.plist" >/dev/null
 if /usr/libexec/PlistBuddy -c 'Print :NSScreenCaptureUsageDescription' "$APP/Contents/Info.plist" >/dev/null 2>&1; then exit 1; fi
 if /usr/bin/otool -L "$APP/Contents/MacOS/Recordi" | grep -q ScreenCaptureKit; then exit 1; fi
@@ -25,6 +25,7 @@ if /usr/bin/otool -L "$APP/Contents/MacOS/Recordi" | grep -q ScreenCaptureKit; t
 [[ -s "$APP/Contents/Resources/Licenses/whisper.cpp.txt" ]]
 [[ -x "$PACKAGE/Set Up Recordi.command" ]]
 [[ -x "$PACKAGE/Update Recordi.command" ]]
+[[ -x "$APP/Contents/Helpers/recordi-credentials" ]]
 [[ ! -e "$PACKAGE/ggml-large-v3-turbo.bin" ]]
 if /usr/bin/otool -L "$APP/Contents/Helpers/whisper-cli" | tail -n +2 | awk '{print $1}' | grep -Ev '^(/usr/lib/|/System/Library/)' ; then exit 1; fi
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -34,6 +35,16 @@ export RECORDI_AUDIO_HIJACK="$AH"
 export RECORDI_MODEL_SOURCE="$MODEL"
 /bin/bash "$PACKAGE/scripts/setup-packaged.sh"
 if /usr/bin/plutil -extract audioHijack raw "$RECORDI_HOME/Library/Application Support/Recordi/config.json" >/dev/null 2>&1; then echo 'Unexpected mandatory Audio Hijack configuration' >&2; exit 1; fi
+# An old extracted installer must not overwrite a newer installed app.
+INSTALLED_PLIST="$RECORDI_HOME/Applications/Recordi.app/Contents/Info.plist"
+cp "$INSTALLED_PLIST" "$WORK/installed-info.plist"
+/usr/bin/plutil -replace CFBundleVersion -string 99999 "$INSTALLED_PLIST"
+if /bin/bash "$PACKAGE/scripts/setup-packaged.sh" > "$WORK/downgrade.log" 2>&1; then
+  echo 'Accepted a downgrade to an older build' >&2; exit 1
+fi
+[[ "$(/usr/bin/plutil -extract CFBundleVersion raw "$INSTALLED_PLIST")" == 99999 ]]
+grep -q 'Nothing was changed' "$WORK/downgrade.log"
+cp "$WORK/installed-info.plist" "$INSTALLED_PLIST"
 DATA="$RECORDI_HOME/Documents/Recordi"
 printf 'preserve audio' > "$DATA/recordings/keep.mp3"
 printf 'preserve transcript' > "$DATA/transcripts/keep.txt"
@@ -82,4 +93,4 @@ export RECORDI_MODEL_SOURCE="$WORK/bad.bin"
 if /bin/bash "$PACKAGE/scripts/setup-packaged.sh" > "$WORK/invalid.log" 2>&1; then echo 'Accepted invalid model' >&2; exit 1; fi
 [[ ! -e "$RECORDI_HOME/Applications/Recordi.app" ]]
 grep -q 'not the expected model' "$WORK/invalid.log"
-printf 'PASS audio-only relocated ZIP without Audio Hijack, clean app replacement, bundled dependencies, real MP3/FLAC/WAV transcription, model import/reuse, repeat setup, data preservation and invalid-model rejection.\n'
+printf 'PASS audio-only relocated ZIP without Audio Hijack, clean app replacement, bundled dependencies, real M4A/MP3/FLAC/WAV transcription, model import/reuse, repeat setup, data preservation and invalid-model rejection.\n'

@@ -22,6 +22,8 @@ public struct CaptureState {
         }
         busy = true; return true
     }
+    /// Capture has stopped, but finalization still owns the recording controls.
+    public mutating func beginFinishing() { running = false; busy = true; error = nil }
     public mutating func accept(_ reply: SessionReply) { busy = false; error = reply.error; running = reply.error == nil ? reply.running : nil }
     public mutating func fail(_ message: String) { busy = false; running = nil; error = message }
 }
