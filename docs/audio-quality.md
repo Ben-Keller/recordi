@@ -1,6 +1,6 @@
 # Audio quality and original recordings
 
-Recordi 0.4.1 captures first and cleans up after stopping. This keeps recoverable temporary originals and moves echo cancellation/noise suppression away from live capture. It does not route audio to a speaker or change the selected input device.
+Recordi captures first and cleans up after stopping. This keeps recoverable temporary originals and moves echo cancellation/noise suppression away from live capture. It does not route audio to a speaker or change the selected input device.
 
 ## Why the pipeline changed
 

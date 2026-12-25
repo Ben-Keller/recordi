@@ -1,5 +1,4 @@
 import Foundation
-import JavaScriptCore
 import AVFoundation
 import RecordiCore
 
@@ -63,99 +62,9 @@ final class CoreTests {
         checkFalse(fm.fileExists(atPath: paths.audio.appendingPathComponent("broken.wav").path))
         checkFalse(try fm.contentsOfDirectory(atPath: paths.queue.path).contains { $0.hasPrefix("import-") })
     }
-    func testSilenceGuardRequiresContinuousQuietInEveryChannel() throws {
-        func fixture(_ name: String, duration: Int, sound: Bool = false) throws -> URL {
-            let url = root.appendingPathComponent(name + ".wav")
-            let format = AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 2)!
-            let file = try AVAudioFile(forWriting: url, settings: format.settings)
-            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8000)!
-            buffer.frameLength = 8000
-            for second in 0..<duration {
-                for channel in 0..<2 {
-                    for i in 0..<8000 { buffer.floatChannelData![channel][i] = sound && second == duration - 2 && channel == 1 && i == 4000 ? 0.002 : 0 }
-                }
-                try file.write(from: buffer)
-            }
-            return url
-        }
-        checkTrue(try SilenceGuard.isSilentTail(fixture("quiet", duration: 302)))
-        checkFalse(try SilenceGuard.isSilentTail(fixture("short", duration: 299)))
-        checkFalse(try SilenceGuard.isSilentTail(fixture("quiet speech on right", duration: 302, sound: true)))
-        checkThrows(try SilenceGuard.isSilentTail(root.appendingPathComponent("missing.mp3")))
-    }
-    func testRecordedAudioLevel() throws {
-        func fixture(_ name: String, lastPeak: Float) throws -> URL {
-            let url = root.appendingPathComponent(name + ".wav")
-            let format = AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 2)!
-            let file = try AVAudioFile(forWriting: url, settings: format.settings)
-            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8000)!
-            buffer.frameLength = 8000
-            for second in 0..<3 {
-                for i in 0..<8000 {
-                    buffer.floatChannelData![0][i] = 0
-                    buffer.floatChannelData![1][i] = second == 0 ? 0.9 : lastPeak
-                }
-                try file.write(from: buffer)
-            }
-            return url
-        }
-        // Earlier loud audio must not light the meter when the tail is silent.
-        checkEqual(try RecordingLevel.decibels(fixture("quiet tail", lastPeak: 0)), -60)
-        // Audio on just the second channel must count; 0.1 amplitude is -20 dBFS.
-        checkTrue(abs(try RecordingLevel.decibels(fixture("right only", lastPeak: 0.1)) + 20) < 0.1)
-        checkEqual(try RecordingLevel.decibels(fixture("clipping", lastPeak: 1)), 0)
-        let mp3 = try audio("sample.mp3")
-        let before = try Data(contentsOf: mp3)
-        let db = try RecordingLevel.decibels(mp3)
-        checkTrue(db.isFinite && db >= -60 && db <= 0)
-        checkEqual(try Data(contentsOf: mp3), before)
-        checkThrows(try RecordingLevel.decibels(root.appendingPathComponent("missing.mp3")))
-    }
-    func testCaptureHealthAndPreflight() throws {
-        let start = Date(timeIntervalSince1970: 1000)
-        var health = RecordingHealth()
-        checkNil(health.observe(path: nil, size: nil, readable: false, now: start))
-        checkNil(health.observe(path: nil, size: nil, readable: false, now: start.addingTimeInterval(29)))
-        checkTrue(health.observe(path: nil, size: nil, readable: false, now: start.addingTimeInterval(30)) != nil)
-        // Quiet but readable, growing audio is healthy, and clears a previous warning.
-        checkNil(health.observe(path: "a.mp3", size: 100, readable: true, now: start.addingTimeInterval(31)))
-        checkTrue(health.observe(path: "a.mp3", size: 100, readable: true, now: start.addingTimeInterval(62)) != nil)
-        checkNil(health.observe(path: "a.mp3", size: 200, readable: true, now: start.addingTimeInterval(63)))
-        checkTrue(health.observe(path: "a.mp3", size: 300, readable: false, now: start.addingTimeInterval(94))?.contains("cannot read") == true)
-        // Split files reset growth, but do not conceal a persistent decoder failure.
-        checkTrue(health.observe(path: "b.mp3", size: 20, readable: false, now: start.addingTimeInterval(95)) != nil)
-        health.reset()
-        checkNil(health.observe(path: nil, size: nil, readable: false, now: start.addingTimeInterval(100)))
-        try RecordingChecks.checkStorage(paths)
+    func testRecordingStoragePreflight() throws {
+        try RecordingStorage.checkStorage(paths)
         checkFalse(try fm.contentsOfDirectory(atPath: paths.audio.path).contains { $0.hasPrefix(".recordi-write-check") })
-        let folder = paths.home.appendingPathComponent("Library/Application Support/Audio Hijack 4")
-        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-        func writeSession(micConnected: Bool, correctFolder: Bool = true) throws {
-            let blocks: [[String: Any]] = [
-                ["geObjectInfo": "AudioDeviceInputBlock", "geNodeUuid": "mic", "geBlockEnabled": true, "geBlockOutputUUIDs": micConnected ? ["rec"] : []],
-                ["geObjectInfo": "SystemAudioBlock", "geNodeUuid": "system", "geBlockEnabled": true, "geBlockOutputUUIDs": ["rec"]],
-                ["geObjectInfo": "AudioRecorderBlock", "geNodeUuid": "rec", "geBlockEnabled": true, "geNodeProperties": ["folderPathWithTilde": correctFolder ? "~/Documents/Recordi/recordings" : "~/Music/Audio Hijack"]]
-            ]
-            let plist: [String: Any] = ["modelItems": [["sessionName": "Meeting Recorder", "sessionData": ["geBlocks": blocks]]]]
-            try PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0).write(to: folder.appendingPathComponent("Sessions.plist"))
-        }
-        try writeSession(micConnected: true)
-        checkNil(RecordingChecks.sessionWarning(paths))
-        try writeSession(micConnected: false)
-        checkTrue(RecordingChecks.sessionWarning(paths)?.contains("Microphone") == true)
-        try writeSession(micConnected: true, correctFolder: false)
-        checkTrue(RecordingChecks.sessionWarning(paths)?.contains("save folder") == true)
-        try writeSession(micConnected: true)
-        let sessionFile = folder.appendingPathComponent("Sessions.plist")
-        var saved = try PropertyListSerialization.propertyList(from: Data(contentsOf: sessionFile), format: nil) as! [String: Any]
-        var sessions = saved["modelItems"] as! [[String: Any]]
-        var graph = sessions[0]["sessionData"] as! [String: Any]
-        var blocks = graph["geBlocks"] as! [[String: Any]]
-        // A default device archive caches the last underlying device. It is not a pinned selection.
-        blocks[0]["geNodeProperties"] = ["deviceArchive": ["isVirtual": true, "transportType": 1651275109, "deviceUID": "disconnected-old-headset", "deviceName": "Old headset"]]
-        graph["geBlocks"] = blocks; sessions[0]["sessionData"] = graph; saved["modelItems"] = sessions
-        try PropertyListSerialization.data(fromPropertyList: saved, format: .binary, options: 0).write(to: sessionFile)
-        checkNil(RecordingChecks.sessionWarning(paths))
     }
     func testNativeEchoCancellationAndRecovery() throws {
         let aec = EchoCanceller()
@@ -304,7 +213,7 @@ final class CoreTests {
             try atomic(Status(reply: SessionReply(id: "update-test", running: running, error: error),
                               pid: pid, updated: now.addingTimeInterval(-age)), to: file)
         }
-        checkEqual(try UpdateReadiness.check(paths: paths, now: now), .needsLegacyCheck)
+        checkEqual(try UpdateReadiness.check(paths: paths, now: now), .needsAppCheck)
         try save(running: false)
         checkEqual(try UpdateReadiness.check(paths: paths, now: now), .confirmedIdle)
         try save(running: true)
@@ -318,11 +227,11 @@ final class CoreTests {
         try save(running: false, age: -60)
         checkThrows(try UpdateReadiness.check(paths: paths, now: now))
         try save(running: true, age: 100, pid: Int32.max)
-        checkEqual(try UpdateReadiness.check(paths: paths, now: now), .needsLegacyCheck)
+        checkEqual(try UpdateReadiness.check(paths: paths, now: now), .needsAppCheck)
         try save(running: false, pid: 0)
-        checkEqual(try UpdateReadiness.check(paths: paths, now: now), .needsLegacyCheck)
+        checkEqual(try UpdateReadiness.check(paths: paths, now: now), .needsAppCheck)
         try Data("broken status".utf8).write(to: file)
-        checkEqual(try UpdateReadiness.check(paths: paths, now: now), .needsLegacyCheck)
+        checkEqual(try UpdateReadiness.check(paths: paths, now: now), .needsAppCheck)
         try save(running: false)
         do {
             let lock = try FileLock(paths.state.appendingPathComponent("worker.lock"))
@@ -343,16 +252,16 @@ final class CoreTests {
         let done = DispatchSemaphore(value: 0)
         let worker = Worker(paths: paths)
         DispatchQueue.global().async { _ = try? worker.runOne(config: config); done.signal() }
-        var state = CaptureState(); checkTrue(state.begin("status"))
+        var state = CaptureState(); checkTrue(state.begin(.status))
         state.accept(SessionReply(id: "x", running: false, runTime: 0))
-        checkTrue(state.begin("start")); checkFalse(state.begin("start"))
+        checkTrue(state.begin(.start)); checkFalse(state.begin(.start))
         state.accept(SessionReply(id: "x", running: true, runTime: 0))
-        checkTrue(state.begin("stop"))
+        checkTrue(state.begin(.stop))
         state.beginFinishing()
         checkEqual(state.running, false); checkTrue(state.busy)
-        checkFalse(state.begin("status")); checkFalse(state.begin("start"))
+        checkFalse(state.begin(.status)); checkFalse(state.begin(.start))
         state.accept(SessionReply(id: "x", running: false, runTime: 0))
-        checkFalse(state.busy); checkTrue(state.begin("start"))
+        checkFalse(state.busy); checkTrue(state.begin(.start))
         checkEqual(done.wait(timeout: .now() + 10), .success)
         checkEqual(try store.jobs().first?.status, "complete")
     }
@@ -368,97 +277,6 @@ final class CoreTests {
         checkTrue(try store.jobs().isEmpty)
         try scan.scan(paths: paths, confirmedIdle: true, now: now.addingTimeInterval(60))
         checkEqual(try store.jobs().count, 1)
-    }
-    func testBridgeAcknowledgementTimeoutAndMissingApp() throws {
-        let bridge = AudioHijackBridge(paths: paths, executable: "/some/helper")
-        let result = try bridge.perform("status", audioHijack: root.path, timeout: 0.2, isRunning: { true }) { command in
-            let id = command.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "request-", with: "")
-            try atomic(SessionReply(id: id, running: true, runTime: 42), to: self.paths.state.appendingPathComponent("reply-" + id + ".json"))
-        }
-        checkEqual(result.runTime, 42)
-        checkThrows(try bridge.perform("status", audioHijack: root.path, timeout: 0.1, isRunning: { true }) { _ in })
-        for action in ["status", "stop"] {
-            let idle = try bridge.perform(action, audioHijack: root.path, isRunning: { false }) { _ in
-                throw RecordiError("Must not launch Audio Hijack while idle")
-            }
-            checkEqual(idle.running, false)
-        }
-        var launched = false
-        let started = try bridge.perform("start", audioHijack: root.path, isRunning: { false }) { command in
-            launched = true
-            let id = command.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "request-", with: "")
-            try atomic(SessionReply(id: id, running: true, runTime: 0), to: self.paths.state.appendingPathComponent("reply-" + id + ".json"))
-        }
-        checkTrue(launched)
-        checkEqual(started.running, true)
-        checkThrows(try bridge.perform("status", audioHijack: "/absent"))
-        var state = CaptureState(); _ = state.begin("status"); state.fail("Timeout")
-        checkFalse(state.begin("start")); checkTrue(state.begin("status"))
-    }
-    func testGeneratedJavaScriptUsesActualStateAndRejectsMissingSession() throws {
-        let bridge = AudioHijackBridge(paths: paths, executable: "/A ' ü/Recordi")
-        let context = JSContext()!
-        context.evaluateScript("""
-        var starts = 0, stops = 0, payload;
-        var s = {name: 'Meeting Recorder', running: false, runTime: 0, recordings:[],
-          start: function(){ starts++; this.running=true; }, stop: function(){ stops++; this.running=false; }};
-        var app = {sessions:[s], shellEscapeArgument:function(x){ payload=x; return x; }, runShellCommand:function(){return [0,'',''];}};
-        """)
-        for action in ["start", "start", "stop", "stop"] {
-            context.evaluateScript(bridge.script(action: action, id: UUID().uuidString, expires: Date().timeIntervalSince1970 + 60))
-            checkNil(context.exception)
-        }
-        checkEqual(context.objectForKeyedSubscript("starts").toInt32(), 1)
-        checkEqual(context.objectForKeyedSubscript("stops").toInt32(), 1)
-        context.evaluateScript("app.sessions=[];")
-        context.evaluateScript(bridge.script(action: "start", id: UUID().uuidString, expires: Date().timeIntervalSince1970 + 60))
-        checkTrue(context.objectForKeyedSubscript("payload").toString().contains("found 0"))
-        context.evaluateScript("app.sessions=[s];")
-        context.evaluateScript(bridge.script(action: "start", id: UUID().uuidString, expires: 0))
-        checkEqual(context.objectForKeyedSubscript("starts").toInt32(), 1)
-    }
-    func testMisplacedRecordingsAreRecoveredWhileIdle() throws {
-        let bridge = AudioHijackBridge(paths: paths, executable: "/Recordi")
-        let context = JSContext()!
-        context.setObject(paths.audio.path, forKeyedSubscript: "folder" as NSString)
-        context.evaluateScript("""
-        var moves=0, payload, collision=false, refuse=false;
-        var file={filePath:'/elsewhere/Meeting ü.mp3',isPlaying:false,
-          moveFile:function(target){moves++;if(!refuse)this.filePath=target+'/Meeting ü.mp3';}};
-        var other={filePath:'/elsewhere/Other.mp3',moveFile:function(){throw Error('wrong session');}};
-        var s={name:'Meeting Recorder',running:false,runTime:0,recordings:[file],
-          start:function(){this.running=true;},stop:function(){this.running=false;}};
-        var app={sessions:[s,{name:'Other session',recordings:[other]}],
-          shellEscapeArgument:function(x){payload=x;return x;},
-          runShellCommand:function(cmd){return [cmd.indexOf('/bin/test')===0 ? (collision?0:1) : 0,'',''];}};
-        """)
-        func run(_ action: String) {
-            context.evaluateScript(bridge.script(action: action, id: UUID().uuidString, expires: Date().timeIntervalSince1970 + 60))
-            checkNil(context.exception)
-        }
-        run("status")
-        checkEqual(context.evaluateScript("file.filePath").toString(), paths.audio.appendingPathComponent("Meeting ü.mp3").path)
-        run("status")
-        checkEqual(context.objectForKeyedSubscript("moves").toInt32(), 1)
-        context.evaluateScript("file.filePath='/elsewhere/Meeting ü.mp3'; s.running=true;")
-        run("status")
-        checkEqual(context.objectForKeyedSubscript("moves").toInt32(), 1)
-        run("stop")
-        checkEqual(context.objectForKeyedSubscript("moves").toInt32(), 1)
-        context.evaluateScript("collision=true;")
-        run("status")
-        checkEqual(context.objectForKeyedSubscript("moves").toInt32(), 1)
-        context.evaluateScript("collision=false;file.isPlaying=true;")
-        run("status")
-        checkEqual(context.objectForKeyedSubscript("moves").toInt32(), 1)
-        context.evaluateScript("file.isPlaying=false;refuse=true;")
-        run("start")
-        checkFalse(context.evaluateScript("s.running").toBool())
-        checkTrue(context.objectForKeyedSubscript("payload").toString().contains("Could not recover recording"))
-        context.evaluateScript("refuse=false;")
-        run("start")
-        checkTrue(context.evaluateScript("s.running").toBool())
-        checkEqual(context.evaluateScript("file.filePath").toString(), paths.audio.appendingPathComponent("Meeting ü.mp3").path)
     }
     func testProcessArgumentsAreLiteralAndTimeoutIsBounded() throws {
         let value = "spaces ' ü $(touch /tmp/recordi-should-never-exist); `whoami`"

@@ -4,9 +4,8 @@ import Darwin
 public enum UpdateReadiness {
     public enum Result: Equatable {
         case confirmedIdle
-        // No readable live app status is available. The caller must confirm no
-        // Recordi app is running, then check any legacy Audio Hijack session.
-        case needsLegacyCheck
+        // Without a live status, the caller must check for a running app.
+        case needsAppCheck
     }
 
     /// Refuses updates while a recording or transcription is active or uncertain.
@@ -24,13 +23,13 @@ public enum UpdateReadiness {
         defer { withExtendedLifetime(workerLock) {} }
 
         let file = paths.state.appendingPathComponent("capture-status.json")
-        guard fm.fileExists(atPath: file.path) else { return .needsLegacyCheck }
+        guard fm.fileExists(atPath: file.path) else { return .needsAppCheck }
         guard let status = try? readJSON(AppRecordingStatus.self, file), status.pid > 0 else {
-            return .needsLegacyCheck
+            return .needsAppCheck
         }
         if kill(status.pid, 0) != 0 {
             // EPERM and other unexpected failures are not evidence that a process exited.
-            if errno == ESRCH { return .needsLegacyCheck }
+            if errno == ESRCH { return .needsAppCheck }
             throw RecordiError("Cannot confirm whether Recordi is running. Check the app before updating.")
         }
         let age = now.timeIntervalSince(status.updated)

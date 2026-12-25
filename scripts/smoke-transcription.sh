@@ -4,11 +4,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 EXE="${1:?Pass Recordi executable}"
 WHISPER="${2:?Pass whisper-cli}"
 MODEL="${3:?Pass model}"
-AH="${4-}"
 TEST_HOME="$(mktemp -d "${TMPDIR:-/tmp}/recordi-transcription.XXXXXX")"
 trap 'rm -rf "$TEST_HOME"' EXIT
 export RECORDI_HOME="$TEST_HOME"
-"$EXE" --configure "$WHISPER" "$AH" "$MODEL"
+"$EXE" --configure "$WHISPER" "$MODEL"
 EXPECTED_COUNT=0
 for FORMAT in m4a mp3 flac wav; do
 EXPECTED_COUNT=$((EXPECTED_COUNT + 1))

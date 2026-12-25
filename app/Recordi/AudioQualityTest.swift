@@ -14,7 +14,7 @@ extension AppDelegate {
         guard canStartAudioQualityTest, !native.running else { return }
         do {
             audioComparisonFolder = try AudioComparison.createFolder(paths: paths)
-            queryNative("start")
+            handleCapture(.start)
         } catch { runtimeError = error.localizedDescription; diagnostics() }
     }
 }

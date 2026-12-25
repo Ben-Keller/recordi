@@ -12,15 +12,19 @@ setup_step() {
     if ! IFS= read -r answer || [[ -n "$answer" ]]; then return "$result"; fi
   done
 }
+require_recording_support() {
+  local version
+  version="$(/usr/bin/sw_vers -productVersion | awk -F. '{print ($1 * 100 + $2)}')"
+  if [[ "$version" -lt 1402 ]]; then
+    echo 'Recordi requires macOS 14.2 or later.' >&2
+    return 1
+  fi
+}
+
 verify_setup_files() {
-  local support="$1" name
+  local support="$1"
   /usr/bin/plutil -extract whisper raw "$support/config.json" >/dev/null || return 1
-  for name in 'Transcribe Finished Recording.js' start.ahcommand stop.ahcommand status.ahcommand; do
-    if [[ ! -s "$support/commands/$name" ]]; then
-      printf 'Missing setup file: %s\n' "$support/commands/$name" >&2
-      return 1
-    fi
-  done
+  /usr/bin/plutil -extract model raw "$support/config.json" >/dev/null || return 1
 }
 
 # Validate a fresh bundle, then replace the app directory rather than overlaying files.

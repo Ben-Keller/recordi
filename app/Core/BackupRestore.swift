@@ -28,7 +28,7 @@ public enum BackupRestore {
         let originalPaths = Paths(home: URL(fileURLWithPath: archive.manifest.sourceHome, isDirectory: true))
         for i in meetings.indices {
             meetings[i].audioPath = try remap(meetings[i].audioPath, from: originalPaths.audio, to: paths.audio,
-                                               extensions: ["mp3", "flac", "wav", "m4a"])
+                                               extensions: Source.audioExtensions)
             meetings[i].transcriptPath = try remap(meetings[i].transcriptPath, from: originalPaths.transcripts,
                                                     to: paths.transcripts, extensions: ["txt"])
             // Inodes, creation dates, and paths belong to the original Mac. The
@@ -94,7 +94,7 @@ public enum BackupRestore {
             for completion in archive.completions {
                 guard completion.outputs == ["txt"],
                       let path = try remap(completion.source.path, from: originalPaths.audio, to: paths.audio,
-                                           extensions: ["mp3", "flac", "wav", "m4a"]),
+                                           extensions: Source.audioExtensions),
                       let file = byPath["recordings/" + URL(fileURLWithPath: path).lastPathComponent],
                       file.size == completion.source.size,
                       abs(file.modified.timeIntervalSince1970 - completion.source.modified) < 0.000001 else { continue }
@@ -168,8 +168,8 @@ public enum BackupRestore {
                   file.modified.timeIntervalSince1970.isFinite else { throw invalidPath() }
             let ext = URL(fileURLWithPath: components[1]).pathExtension.lowercased()
             let blobExtension = URL(fileURLWithPath: file.blobPath).pathExtension
-            guard (components[0] == "recordings" ? ["mp3", "flac", "wav", "m4a"].contains(ext) && file.size > 0 : ext == "txt"),
-                  ["mp3", "flac", "wav", "txt", "m4a"].contains(blobExtension),
+            guard (components[0] == "recordings" ? Source.audioExtensions.contains(ext) && file.size > 0 : ext == "txt"),
+                  (blobExtension == "txt" || Source.audioExtensions.contains(blobExtension)),
                   file.blobPath == "objects/" + file.sha256 + "." + blobExtension,
                   sourceNames.insert(file.relativePath.lowercased()).inserted else { throw invalidPath() }
             try requireDirectory(device.appendingPathComponent("objects", isDirectory: true))
@@ -206,7 +206,7 @@ public enum BackupRestore {
         var audioPaths = Set<String>(), textPaths = Set<String>()
         let projectIDs = Set(library.projects.map(\.id))
         for meeting in library.meetings {
-            _ = try remap(meeting.audioPath, from: oldPaths.audio, to: oldPaths.audio, extensions: ["mp3", "flac", "wav", "m4a"])
+            _ = try remap(meeting.audioPath, from: oldPaths.audio, to: oldPaths.audio, extensions: Source.audioExtensions)
             _ = try remap(meeting.transcriptPath, from: oldPaths.transcripts, to: oldPaths.transcripts, extensions: ["txt"])
             if let path = meeting.audioPath, !audioPaths.insert(path.lowercased()).inserted { throw invalidPath() }
             if let path = meeting.transcriptPath, !textPaths.insert(path.lowercased()).inserted { throw invalidPath() }
@@ -222,7 +222,7 @@ public enum BackupRestore {
             if let logo = project.logoFilename, !safeName(logo) { throw invalidPath() }
         }
         for completion in completions {
-            _ = try remap(completion.source.path, from: oldPaths.audio, to: oldPaths.audio, extensions: ["mp3", "flac", "wav", "m4a"])
+            _ = try remap(completion.source.path, from: oldPaths.audio, to: oldPaths.audio, extensions: Source.audioExtensions)
         }
         // Parse before creating staging folders, including optional preferences.
         let savedPreferences = try metadata["preferences.json"].map { try verifiedData($0, entry: metadataEntries["preferences.json"]!) }

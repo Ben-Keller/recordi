@@ -46,9 +46,8 @@ public struct Configuration: Codable {
     public var model: String
     public var ffmpeg: String?
     public var directFLAC: Bool
-    public var audioHijack: String?
-    public init(whisper: String, model: String, ffmpeg: String? = nil, directFLAC: Bool = true, audioHijack: String? = nil) {
-        self.whisper = whisper; self.model = model; self.ffmpeg = ffmpeg; self.directFLAC = directFLAC; self.audioHijack = audioHijack
+    public init(whisper: String, model: String, ffmpeg: String? = nil, directFLAC: Bool = true) {
+        self.whisper = whisper; self.model = model; self.ffmpeg = ffmpeg; self.directFLAC = directFLAC
     }
     public static func load(_ paths: Paths) throws -> Configuration {
         try readJSON(Configuration.self, paths.support.appendingPathComponent("config.json"))

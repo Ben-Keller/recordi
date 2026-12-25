@@ -63,7 +63,7 @@ struct LibraryCalendarView: View {
                         agenda(grouped[calendar.startOfDay(for: model.calendarDay)] ?? [])
                             .id("calendar-agenda")
                     }.padding(18)
-                }.onChange(of: ScrollRequest(month: model.calendarMonth, agenda: agendaRequest)) { request in
+                }.onChange(of: ScrollRequest(month: model.calendarMonth, agenda: agendaRequest)) { _, request in
                     // Handle a day selection and its possible month change together,
                     // so an adjacent-month day still reveals the daily list.
                     let revealAgenda = request.agenda != handledAgendaRequest

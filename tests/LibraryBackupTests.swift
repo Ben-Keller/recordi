@@ -102,7 +102,6 @@ extension CoreTests {
         try fm.createDirectory(at: inProgress, withIntermediateDirectories: true)
         let ignored = [paths.model, paths.support.appendingPathComponent("api-key.txt"),
                        paths.logs.appendingPathComponent("diagnostics.log"),
-                       paths.commands.appendingPathComponent("command.json"),
                        paths.state.appendingPathComponent("process.pid"),
                        paths.queue.appendingPathComponent("old-work.tmp"),
                        inProgress.appendingPathComponent("unfinished.wav"),

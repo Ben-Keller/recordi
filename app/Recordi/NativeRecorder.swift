@@ -6,7 +6,7 @@ import RecordiCore
 /// All audio processing/file access is serialized on queue; lifecycle is called on the main actor.
 final class NativeRecorder: NSObject {
     private let queue = DispatchQueue(label: "Recordi.native-audio", qos: .userInitiated)
-    private var systemTap: AnyObject?
+    private var systemTap: SystemAudioTap?
     private var microphone: DefaultMicrophone?
     private var deviceListener: AudioObjectPropertyListenerBlock?
     private var routeChange: DispatchWorkItem?
@@ -59,9 +59,8 @@ final class NativeRecorder: NSObject {
         }
     }
     @MainActor func start(paths: Paths, comparisonFolder: URL? = nil) async throws {
-        guard #available(macOS 14.2, *) else { throw RecordiError("Native recording requires macOS 14.2 or later. Use the Audio Hijack fallback on this Mac.") }
         guard systemTap == nil else { throw RecordiError("A native recording is already active.") }
-        try RecordingChecks.checkStorage(paths)
+        try RecordingStorage.checkStorage(paths)
         guard await AVCaptureDevice.requestAccess(for: .audio) else { throw RecordiError("Allow Recordi microphone access in System Settings → Privacy & Security → Microphone.") }
         let formatter = DateFormatter(); formatter.dateFormat = "yyyyMMdd HHmmss"
         let name = formatter.string(from: Date()) + " Recording " + String(UUID().uuidString.prefix(6))
@@ -110,7 +109,7 @@ final class NativeRecorder: NSObject {
             try startSystemTap()
             try observeOutputRate()
             started = Date()
-            if try (systemTap as? SystemAudioTap)?.needsRefresh() == true { pendingSystemChange = true }
+            if try systemTap?.needsRefresh() == true { pendingSystemChange = true }
             // Recheck any route change delivered during startup after capture is running.
             if pendingMicChange || pendingSystemChange { scheduleRouteChange() }
         } catch {
@@ -189,7 +188,6 @@ final class NativeRecorder: NSObject {
     }
 
     @MainActor private func startSystemTap() throws {
-        guard #available(macOS 14.2, *) else { return }
         let tap = SystemAudioTap()
         tapGeneration += 1
         let current = tapGeneration
@@ -294,8 +292,8 @@ final class NativeRecorder: NSObject {
         let micChanged = force ? true : try microphone?.needsRefresh() ?? true
         let changeMic = requestedMic && micChanged
         var changeSystem = requestedSystem
-        if #available(macOS 14.2, *), !force {
-            let tapChanged = try (systemTap as? SystemAudioTap)?.needsRefresh() ?? true
+        if !force {
+            let tapChanged = try systemTap?.needsRefresh() ?? true
             changeSystem = requestedSystem && tapChanged
         }
         changeSystem = changeSystem || changeMic
@@ -312,7 +310,8 @@ final class NativeRecorder: NSObject {
         }
         if changeSystem {
             tapGeneration += 1
-            if #available(macOS 14.2, *) { (systemTap as? SystemAudioTap)?.stop() }; systemTap = nil
+            systemTap?.stop()
+        systemTap = nil
         }
         if changeMic { stopMicrophone() }
         try queue.sync {
@@ -345,7 +344,8 @@ final class NativeRecorder: NSObject {
             deviceListener = nil
         }
         stopMicrophone()
-        if #available(macOS 14.2, *) { (systemTap as? SystemAudioTap)?.stop() }; systemTap = nil
+        systemTap?.stop()
+        systemTap = nil
         drainTimer?.cancel(); drainTimer = nil
         queue.sync {
             self.drainCapture()

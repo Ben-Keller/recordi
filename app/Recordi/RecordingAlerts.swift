@@ -26,7 +26,7 @@ extension AppDelegate {
             pendingAutomaticStop = reason
             showRecordingAlert(reason)
         }
-        if !capture.busy { query("stop") }
+        if !capture.busy { handleCapture(.stop) }
     }
     func showRecordingAlert(_ reason: String) {
         recordingEvent("AUTOMATIC STOP", reason)

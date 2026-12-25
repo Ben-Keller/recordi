@@ -84,7 +84,7 @@ public enum LibraryBackup {
         var files: [BackupFile] = []
         var observed: [(URL, Stamp)] = []
 
-        for (folder, prefix, extensions) in [(paths.audio, "recordings", Set(["mp3", "wav", "flac", "m4a"])),
+        for (folder, prefix, extensions) in [(paths.audio, "recordings", Source.audioExtensions),
                                               (paths.transcripts, "transcripts", Set(["txt"]))] {
             try assertDirectory(folder)
             for source in try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {

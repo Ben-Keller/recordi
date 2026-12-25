@@ -28,9 +28,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Recordi</string>
 <key>CFBundleIconFile</key><string>Recordi</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4.1</string>
-<key>CFBundleVersion</key><string>34</string>
-<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>CFBundleShortVersionString</key><string>0.5.0</string>
+<key>CFBundleVersion</key><string>35</string>
+<key>LSMinimumSystemVersion</key><string>14.2</string>
 <key>NSMicrophoneUsageDescription</key><string>Recordi records your microphone locally to transcribe meetings and cancel speaker echo.</string>
 <key>NSAudioCaptureUsageDescription</key><string>Recordi records computer audio locally for meeting transcripts and speaker echo cancellation.</string>
 <key>LSUIElement</key><false/>
@@ -63,7 +63,7 @@ CREDENTIAL_SOURCE_HASH="$(cat app/Core/CredentialIdentity.swift app/Credentials/
 CREDENTIAL_CACHE="$ROOT/.build/credential-helper/$SIGNING_ID/$CREDENTIAL_SOURCE_HASH"
 mkdir -p "$CREDENTIAL_CACHE" "$APP/Contents/Helpers"
 if [[ ! -f "$CREDENTIAL_CACHE/recordi-credentials" ]]; then
-  CLANG_MODULE_CACHE_PATH="$ROOT/.build/module-cache" swiftc -O -target arm64-apple-macos13.0 \
+  CLANG_MODULE_CACHE_PATH="$ROOT/.build/module-cache" swiftc -O -target "$(uname -m)-apple-macos14.2" \
     app/Core/CredentialIdentity.swift app/Credentials/main.swift -o "$CREDENTIAL_CACHE/recordi-credentials.tmp"
   /usr/bin/codesign --force --sign "$SIGNING_ID" --keychain "$HOME/Library/Keychains/login.keychain-db" \
     --options runtime --timestamp=none --identifier local.recordi.credentials "$CREDENTIAL_CACHE/recordi-credentials.tmp"

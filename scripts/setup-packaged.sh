@@ -9,7 +9,7 @@ if [[ "$TEST_MODE" != 0 ]]; then
 fi
 [[ "$(uname -s)" == Darwin ]] || { echo 'Recordi requires macOS.' >&2; exit 1; }
 [[ "$(/usr/sbin/sysctl -n hw.optional.arm64 2>/dev/null || true)" == 1 ]] || { echo 'This download is for Apple Silicon Macs (M1 or later). Intel Macs need the source installation.' >&2; exit 1; }
-[[ "$(/usr/bin/sw_vers -productVersion | cut -d. -f1)" -ge 13 ]] || { echo 'Recordi requires macOS 13 or later.' >&2; exit 1; }
+require_recording_support
 BUNDLE="$ROOT/Recordi.app"
 APP="$LOCAL_HOME/Applications/Recordi.app"
 SUPPORT="$LOCAL_HOME/Library/Application Support/Recordi"
@@ -19,7 +19,7 @@ LOG="$SUPPORT/setup.log"
 exec > >(/usr/bin/tee -a "$LOG") 2>&1
 printf '\n=== Recordi setup %s ===\nLog: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$LOG"
 MODEL="$SUPPORT/models/ggml-large-v3-turbo.bin"
-# Reuse paths from the existing installation, including custom model/app locations.
+# Reuse an existing model, including a custom location.
 UPDATING=0
 if [[ -x "$APP/Contents/MacOS/Recordi" && -f "$SUPPORT/config.json" ]]; then
   UPDATING=1
@@ -44,22 +44,6 @@ if [[ -f "$APP/Contents/Info.plist" ]]; then
 fi
 printf 'Installer version: %s (build %s)\n' "$PACKAGE_VERSION" "$PACKAGE_BUILD"
 [[ -x "$BUNDLE/Contents/Helpers/recordi-credentials" ]] || { echo 'The setup folder is missing its credential helper. Extract the whole ZIP again.' >&2; exit 1; }
-AH="${RECORDI_AUDIO_HIJACK:-}"
-if [[ -z "$AH" && "$UPDATING" == 1 ]]; then
-  SAVED_AH="$(/usr/bin/plutil -extract audioHijack raw "$SUPPORT/config.json" 2>/dev/null || true)"
-  if [[ -d "$SAVED_AH" ]]; then AH="$SAVED_AH"; fi
-fi
-if [[ -z "$AH" ]]; then
-  for candidate in '/Applications/Audio Hijack.app' "$HOME/Applications/Audio Hijack.app" "$HOME/Downloads/Audio Hijack.app"; do
-    if [[ -d "$candidate" ]]; then AH="$candidate"; break; fi
-  done
-fi
-if [[ "$(/usr/bin/sw_vers -productVersion | awk -F. '{print ($1 * 100 + $2)}')" -lt 1402 && ! -d "$AH" ]]; then
-  echo 'Install Audio Hijack in Applications, then run Set Up Recordi again.'
-  if [[ "$TEST_MODE" == 0 ]]; then /usr/bin/open 'https://rogueamoeba.com/audiohijack/'; fi
-  exit 1
-fi
-[[ -d "$AH" ]] || AH=""
 printf 'Setting up Recordi. No Homebrew, developer tools, or signing certificate is needed.\n'
 if ! check_model; then
   SOURCE="${RECORDI_MODEL_SOURCE:-}"
@@ -104,12 +88,12 @@ setup_step 'Install the verified app' replace_recordi_app "$BUNDLE" "$APP"
 EXE="$APP/Contents/MacOS/Recordi"
 WHISPER="$APP/Contents/Helpers/whisper-cli"
 configure_and_verify() {
-  "$EXE" --configure "$WHISPER" "$AH" "$MODEL" || return $?
+  "$EXE" --configure "$WHISPER" "$MODEL" || return $?
   verify_setup_files "$SUPPORT"
 }
-setup_step 'Configure Recordi and optional fallback scripts' configure_and_verify
+setup_step 'Configure Recordi' configure_and_verify
 echo 'Checking transcription using public sample audio (no microphone recording)…'
-setup_step 'Verify sample transcription' "$ROOT/scripts/smoke-transcription.sh" "$EXE" "$WHISPER" "$MODEL" "$AH"
+setup_step 'Verify sample transcription' "$ROOT/scripts/smoke-transcription.sh" "$EXE" "$WHISPER" "$MODEL"
 verify_setup_files "$SUPPORT"
 echo 'Setup verified. Start Recording and approve microphone and system-audio-only access.'
 if [[ "$UPDATING" == 1 ]]; then

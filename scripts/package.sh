@@ -16,7 +16,7 @@ tar -xzf "$ARCHIVE" -C "$CACHE"
 SOURCE="$CACHE/whisper.cpp-$VERSION"
 BUILD="$ROOT/.build/whisper-portable"
 cmake -S "$SOURCE" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 -DCMAKE_OSX_ARCHITECTURES=arm64 \
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=14.2 -DCMAKE_OSX_ARCHITECTURES=arm64 \
   -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=OFF \
   -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DGGML_OPENMP=OFF \
   -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_BUILD_IS_DEV=OFF \
@@ -30,12 +30,11 @@ RECORDI_BUNDLED_WHISPER="$BUILD/bin/whisper-cli" RECORDI_WHISPER_SOURCE="$SOURCE
 DEST="$ROOT/.build/download/Recordi Setup"
 # Only remove the disposable generated package directory.
 rm -rf "$DEST"
-mkdir -p "$DEST/scripts" "$DEST/tests/fixtures" "$DEST/docs"
+mkdir -p "$DEST/scripts" "$DEST/tests/fixtures"
 ditto "$ROOT/.build/Recordi.app" "$DEST/Recordi.app"
 cp "$ROOT/distribution/Set Up Recordi.command" "$ROOT/distribution/Start Here.html" "$ROOT/distribution/Update Recordi.command" "$DEST/"
 cp "$ROOT/scripts/"{setup-packaged,setup-common,model,smoke-transcription}.sh "$DEST/scripts/"
 cp "$ROOT/tests/fixtures/"{jfk.mp3,jfk.flac,jfk.wav,jfk.m4a,README.md} "$DEST/tests/fixtures/"
-cp "$ROOT/docs/audio-hijack-setup.png" "$DEST/docs/"
 ZIP="$ROOT/.build/download/Recordi-Apple-Silicon.zip"
 rm -f "$ZIP"
 ditto -c -k --sequesterRsrc --keepParent "$DEST" "$ZIP"

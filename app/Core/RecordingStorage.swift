@@ -26,4 +26,13 @@ public enum RecordingStorage {
             throw RecordiError("Not enough disk space to clean up this recording. Its original audio is safe in recordings/In Progress/Sources. Free space, then restart Recordi to finish it.")
         }
     }
+
+    public static func checkStorage(_ paths: Paths) throws {
+        if try available(at: paths.audio) < 1024 * 1024 * 1024 {
+            throw RecordiError("Less than 1 GB of disk space remains. Free some space before recording.")
+        }
+        let probe = paths.audio.appendingPathComponent(".recordi-write-check-" + UUID().uuidString)
+        defer { try? fm.removeItem(at: probe) }
+        try Data("Recordi".utf8).write(to: probe, options: .atomic)
+    }
 }

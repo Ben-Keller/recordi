@@ -1,5 +1,6 @@
 # Swift build output and local IDE state
 .build/
+/.build-backup-*/
 .swiftpm/
 .DS_Store
 
@@ -7,9 +8,6 @@
 /recordings/
 /transcripts/
 /logs/
-
-# Generated machine-specific Audio Hijack commands
-/audio-hijack/
 
 # Local project history and verification notes
 /SPEC.md
